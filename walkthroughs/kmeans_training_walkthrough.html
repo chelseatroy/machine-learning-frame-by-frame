@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How K-Means Learns — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#fdf8f2; color:#2a1a08; }
+header { background:linear-gradient(135deg,#a05010,#6a3008); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#f5e4cc; border-bottom:1px solid #d0a870; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#a05010; }
+#plot-panel { flex:0 0 420px; }
+#plot-panel svg { display:block; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#7a3808; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#3a2010; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+.math-block { background:#faecd8; border-left:3px solid #a05010; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; line-height:1.85; border-radius:0 6px 6px 0; color:#6a3008; }
+.good { color:#1a7840; font-weight:700; }
+.callout { background:#f0dfc0; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#7a3808; line-height:1.6; }
+#inertia-panel { margin-bottom:20px; }
+#inertia-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#fdf8f2; border-top:1px solid #d0a870; z-index:100; }
+.nav-bar button { background:#a05010; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#6a3008; transform:translateY(-1px); }
+.nav-bar button:disabled { background:#d8b888; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#d8c8a8; transition:background 0.2s; }
+.dot.active { background:#a05010; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>How K-Means Learns — Step by Step</h1>
+  <div id="step-counter">Step 1 of 8</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header">Feature Space</div>
+      <svg id="scatter" width="420" height="415"></svg>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Algorithm Is Doing</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="inertia-panel">
+    <div class="panel-header">Inertia (Within-Cluster Sum of Squares) per Iteration</div>
+    <svg id="inertia" viewBox="0 0 960 180" height="180"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── Dataset ─────────────────────────────────────────────────────────────────
+// 9 points in 3 natural clusters
+const PTS = [
+  {id:1, x:1, y:1},
+  {id:2, x:2, y:2},
+  {id:3, x:1.5, y:3},
+  {id:4, x:8, y:7},
+  {id:5, x:7, y:8},
+  {id:6, x:9, y:7},
+  {id:7, x:2, y:8},
+  {id:8, x:3, y:9},
+  {id:9, x:2, y:7},
+];
+
+// Cluster color palette: amber, teal, purple
+const COLORS = ['#d08020', '#20a090', '#8840c0'];
+const LIGHT   = ['#f0c060', '#60d0c0', '#c090e8'];
+
+// ─── Algorithm states ─────────────────────────────────────────────────────────
+// Initial centroids: (2,2), (4,4), (7,7)
+// Iteration 1 assignment:
+//   C0: pts 1,2,3   C1: pts 7,8,9   C2: pts 4,5,6,8(3,9)→ wait
+// Let me redo: (3,9) in iter 1: d to C0=(2,2): sqrt(1+49)=7.07, d to C1=(4,4): sqrt(1+25)=5.10, d to C2=(7,7): sqrt(16+4)=4.47 → C2
+// So iter 1: C0:{1,2,3}, C1:{7,9_pt(2,7)}, C2:{4,5,6,8(3,9)}
+// Actually C1=(4,4): d to (2,8)=sqrt(4+16)=4.47, d to (2,7)=sqrt(4+9)=3.61 → pt7(2,8)→C1, pt9(2,7)→C1
+// Let me recompute carefully:
+// pt7=(2,8): d0=sqrt(1+36)=6.08, d1=sqrt(4+16)=4.47, d2=sqrt(25+1)=5.10 → C1
+// pt8=(3,9): d0=sqrt(1+49)=7.07, d1=sqrt(1+25)=5.10, d2=sqrt(16+4)=4.47 → C2
+// pt9=(2,7): d0=sqrt(1+25)=5.10, d1=sqrt(4+9)=3.61, d2=sqrt(25+0)=5 → C1
+
+// Iter 1 assignments: C0:{1,2,3}, C1:{7,9}, C2:{4,5,6,8}
+// New centroids: C0=(1.5,2), C1=(2,7.5), C2=(6.75,7.75)
+
+// Iter 2 with C0=(1.5,2), C1=(2,7.5), C2=(6.75,7.75):
+// pt8=(3,9): d1=sqrt(1+2.25)=1.80, d2=sqrt(14.06+1.56)=3.95 → C1 (moves!)
+// All others stay same
+// New centroids: C0=(1.5,2), C1=(2.33,8), C2=(8,7.33)
+
+// Iter 3: convergence (same assignments)
+
+const STATES = [
+  { // Step 1: data only, no centroids
+    assigns: [null,null,null,null,null,null,null,null,null],
+    centroids: null,
+    inertiaIdx: null,
+  },
+  { // Step 2: initial centroids, no assignment
+    assigns: [null,null,null,null,null,null,null,null,null],
+    centroids: [{x:2,y:2,c:0}, {x:4,y:4,c:1}, {x:7,y:7,c:2}],
+    inertiaIdx: null,
+  },
+  { // Step 3: Iter 1 assignment
+    assigns: [0,0,0,2,2,2,1,2,1],  // 0-indexed
+    centroids: [{x:2,y:2,c:0}, {x:4,y:4,c:1}, {x:7,y:7,c:2}],
+    inertiaIdx: null,
+  },
+  { // Step 4: Iter 1 update (new centroids)
+    assigns: [0,0,0,2,2,2,1,2,1],
+    centroids: [{x:1.5,y:2,c:0}, {x:2,y:7.5,c:1}, {x:6.75,y:7.75,c:2}],
+    inertiaIdx: 0,
+  },
+  { // Step 5: Iter 2 assignment (pt8 moves to C1)
+    assigns: [0,0,0,2,2,2,1,1,1],
+    centroids: [{x:1.5,y:2,c:0}, {x:2,y:7.5,c:1}, {x:6.75,y:7.75,c:2}],
+    inertiaIdx: 0,
+  },
+  { // Step 6: Iter 2 update (new centroids)
+    assigns: [0,0,0,2,2,2,1,1,1],
+    centroids: [{x:1.5,y:2,c:0}, {x:2.33,y:8,c:1}, {x:8,y:7.33,c:2}],
+    inertiaIdx: 1,
+  },
+  { // Step 7: convergence (same as step 6)
+    assigns: [0,0,0,2,2,2,1,1,1],
+    centroids: [{x:1.5,y:2,c:0}, {x:2.33,y:8,c:1}, {x:8,y:7.33,c:2}],
+    inertiaIdx: 2,
+  },
+  { // Step 8: elbow method (show k=1..5 inertia)
+    assigns: [0,0,0,2,2,2,1,1,1],
+    centroids: [{x:1.5,y:2,c:0}, {x:2.33,y:8,c:1}, {x:8,y:7.33,c:2}],
+    inertiaIdx: null, showElbow: true,
+  },
+];
+
+// Inertia values: [after iter 1 update, after iter 2 update, converged]
+// After iter 1: C0={1,2,3}→centroid(1.5,2): (0.25+1)+(0.25+0)+(0+1)=2.5
+//              C1={7,9}→centroid(2,7.5): (0+0.25)+(0+0.25)=0.5
+//              C2={4,5,6,8}→centroid(6.75,7.75): (1.5625+0.5625)+(0.0625+0.0625)+(5.0625+0.5625)+(14.0625+1.5625)=23.5
+// Total iter1 = 26.5
+const INERTIA_ITERS = [26.5, 7.84, 7.84];  // iter1, iter2, converged
+
+// Elbow data (WCSS for K=1..5)
+const ELBOW_K = [1, 2, 3, 4, 5];
+const ELBOW_W = [180, 88, 7.84, 5.2, 3.5];
+
+// ─── Plot coordinate system ───────────────────────────────────────────────────
+const SP = {L:50, R:394, T:14, B:374};
+SP.xS = (SP.R - SP.L) / 10;
+SP.yS = (SP.B - SP.T) / 11;
+function toSVG(x, y) { return {x: SP.L + x*SP.xS, y: SP.B - y*SP.yS}; }
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+const STEPS = [
+  {
+    title: 'Step 1 — The Data: 9 Points, No Labels',
+    stateIdx: 0,
+    body: `<p>We have 9 data points with two features but <em>no class labels</em> — this is an unsupervised learning problem. Looking at the data, we can see what appear to be three natural clusters:</p>
+      <ul>
+        <li>Bottom-left region (~1–2, ~1–3)</li>
+        <li>Top-left region (~2–3, ~7–9)</li>
+        <li>Top-right region (~7–9, ~7–8)</li>
+      </ul>
+      <p>K-Means will discover these clusters automatically, without being told they exist.</p>
+      <div class="callout"><strong>K-Means goal:</strong> partition n points into K clusters so that the <em>within-cluster sum of squares</em> (WCSS, or "inertia") is minimised — i.e., points are as close to their cluster centroid as possible.</div>`
+  },
+  {
+    title: 'Step 2 — Initialize: K=3 Random Centroids',
+    stateIdx: 1,
+    body: `<p>K-Means starts with K randomly placed centroids (marked as ✕). We choose K=3 (we'll discuss how to pick K at the end) and initialize centroids at:</p>
+      <div class="math-block">
+        C₀ = (2, 2)   [amber  ✕]<br>
+        C₁ = (4, 4)   [teal   ✕]<br>
+        C₂ = (7, 7)   [purple ✕]
+      </div>
+      <p>These initial positions are not at the natural cluster centers. K-Means will iteratively move them until they converge.</p>
+      <div class="callout">Centroid initialization matters! Random initialization can lead to poor local minima. The <strong>K-Means++ initialization</strong> (sklearn default) places centroids far apart from each other, giving much better results on average.</div>`
+  },
+  {
+    title: 'Step 3 — Assignment Step (Iteration 1)',
+    stateIdx: 2,
+    body: `<p>Each point is assigned to the <strong>nearest centroid</strong> (by Euclidean distance):</p>
+      <div class="math-block">
+        assign(x) = argmin_k  ||x − C_k||²
+      </div>
+      <p>Notable assignment:</p>
+      <div class="math-block">
+        Point (3, 9) [pt 8]:<br>
+        d to C₀=(2,2): √(1+49) = 7.07<br>
+        d to C₁=(4,4): √(1+25) = 5.10<br>
+        d to C₂=(7,7): √(16+4) = 4.47  ← nearest<br>
+        → assigned to cluster 2 (purple)
+      </div>
+      <p>This is a mistake! (3,9) belongs to the top-left cluster, not the top-right. But it's closest to the misplaced purple centroid (7,7) at this stage.</p>
+      <div class="callout">After iteration 1: C₀ has {1,2,3}, C₁ has {7,9}, C₂ has {4,5,6,8}. Point 8 (3,9) is in the wrong cluster.</div>`
+  },
+  {
+    title: 'Step 4 — Update Step (Iteration 1)',
+    stateIdx: 3,
+    body: `<p>Each centroid moves to the <strong>mean position</strong> of its assigned points:</p>
+      <div class="math-block">
+        C₀ = mean of pts 1,2,3 = (1+2+1.5)/3, (1+2+3)/3<br>
+        &nbsp;&nbsp;&nbsp;= (<span class="good">1.5</span>, <span class="good">2.0</span>)<br><br>
+        C₁ = mean of pts 7,9 = (2+2)/2, (8+7)/2<br>
+        &nbsp;&nbsp;&nbsp;= (<span class="good">2.0</span>, <span class="good">7.5</span>)<br><br>
+        C₂ = mean of pts 4,5,6,8 = (8+7+9+3)/4, (7+8+7+9)/4<br>
+        &nbsp;&nbsp;&nbsp;= (<span class="good">6.75</span>, <span class="good">7.75</span>)
+      </div>
+      <p>Watch the centroid X marks move. C₁ (teal) has jumped from (4,4) all the way up to (2, 7.5) — near the top-left cluster. C₂ (purple) shifted left from (7,7) toward its 4 assigned points.</p>
+      <p>Inertia after update 1: <strong>26.5</strong> (see bottom panel).</p>`
+  },
+  {
+    title: 'Step 5 — Assignment Step (Iteration 2)',
+    stateIdx: 4,
+    body: `<p>With the updated centroids, we reassign every point to its nearest centroid:</p>
+      <div class="math-block">
+        Point (3, 9) [pt 8] — re-checking:<br>
+        d to C₁=(2, 7.5): √(1+2.25) = <span class="good">1.80</span>  ← nearest now!<br>
+        d to C₂=(6.75, 7.75): √(14.06+1.56) = 3.95<br>
+        → <span class="good">reassigned to cluster 1 (teal) ✓</span>
+      </div>
+      <p>Point 8 (3,9) has corrected itself — it's now in the teal (top-left) cluster where it belongs. No other points change assignment this iteration.</p>
+      <div class="callout">This is K-Means in action: each update step moves centroids closer to the true cluster centers, which causes the assignment step to correct misclassified boundary points.</div>`
+  },
+  {
+    title: 'Step 6 — Update Step (Iteration 2): Convergence',
+    stateIdx: 5,
+    body: `<p>Recompute centroids with the corrected assignments:</p>
+      <div class="math-block">
+        C₀ = mean of {1,2,3} = (<span class="good">1.5</span>, <span class="good">2.0</span>)  [unchanged]<br><br>
+        C₁ = mean of {7,8,9} = (2+3+2)/3, (8+9+7)/3<br>
+        &nbsp;&nbsp;&nbsp;= (<span class="good">2.33</span>, <span class="good">8.0</span>)<br><br>
+        C₂ = mean of {4,5,6} = (8+7+9)/3, (7+8+7)/3<br>
+        &nbsp;&nbsp;&nbsp;= (<span class="good">8.0</span>, <span class="good">7.33</span>)
+      </div>
+      <p>Inertia dropped from 26.5 → <strong>7.84</strong>. This is a huge improvement — now the clusters are correct.</p>
+      <p>We check: did any assignments change this iteration? No — all 9 points are still in the same clusters. <strong>K-Means has converged.</strong></p>`
+  },
+  {
+    title: 'Step 7 — Convergence Guaranteed',
+    stateIdx: 6,
+    body: `<p>K-Means is <strong>guaranteed to converge</strong> in a finite number of steps. Here's why:</p>
+      <ul>
+        <li>There are only finitely many ways to partition n points into K clusters</li>
+        <li>Each step (assign then update) either decreases inertia or leaves it unchanged</li>
+        <li>Inertia can't increase, and the number of states is finite → convergence</li>
+      </ul>
+      <p>For this dataset, convergence happened in <strong>2 iterations</strong>. In practice with larger, messier data, K-Means typically converges in 10–100 iterations.</p>
+      <p><strong>Final result:</strong></p>
+      <div class="math-block">
+        Cluster 0 (amber):  pts 1,2,3  — bottom-left<br>
+        Cluster 1 (teal):   pts 7,8,9  — top-left<br>
+        Cluster 2 (purple): pts 4,5,6  — top-right<br>
+        Final inertia (WCSS): <span class="good">7.84</span>
+      </div>
+      <div class="callout">Warning: K-Means finds a <em>local</em> minimum of WCSS, not necessarily the global minimum. Different random initializations can give different results. Always run K-Means multiple times (n_init=10 in sklearn) and keep the best.</div>`
+  },
+  {
+    title: 'Step 8 — Choosing K: The Elbow Method',
+    stateIdx: 7,
+    body: `<p>K-Means requires you to specify K in advance. The <strong>elbow method</strong> runs K-Means for K=1,2,3,… and plots inertia vs K. Look for the "elbow" — the point where adding more clusters gives diminishing returns.</p>
+      <div class="math-block">
+        K=1: WCSS ≈ 180  (all points to one centroid)<br>
+        K=2: WCSS ≈ 88   (big drop: two natural clusters found)<br>
+        K=3: WCSS ≈ 7.84 (huge drop: all three clusters found)<br>
+        K=4: WCSS ≈ 5.20 (small improvement)<br>
+        K=5: WCSS ≈ 3.50 (smaller still)
+      </div>
+      <p>The elbow is clearly at K=3 — confirmed by the known structure of the data.</p>
+      <p><strong>K-Means limitations:</strong></p>
+      <ul>
+        <li>Assumes spherical clusters of similar size — fails on elongated or non-convex shapes</li>
+        <li>Sensitive to outliers (one far-away point can drag a centroid)</li>
+        <li>Must specify K in advance</li>
+        <li>Only finds hard assignments — each point belongs to exactly one cluster</li>
+      </ul>
+      <div class="callout">For more flexible clustering: <strong>GMM</strong> (soft assignments, elliptical clusters), <strong>DBSCAN</strong> (arbitrary shapes, automatic K), or <strong>hierarchical clustering</strong> (dendrograms, no need to choose K upfront).</div>`
+  },
+];
+
+// ─── Scatter rendering ────────────────────────────────────────────────────────
+function renderScatter(stateIdx) {
+  const state = STATES[stateIdx];
+  let s = `<rect width="420" height="415" fill="#1a0c04"/>`;
+  for (let v = 0; v <= 10; v += 2) {
+    const sx = SP.L + v * SP.xS;
+    s += `<line x1="${sx}" y1="${SP.T}" x2="${sx}" y2="${SP.B}" stroke="#281808" stroke-width="1"/>`;
+  }
+  for (let v = 0; v <= 11; v += 2) {
+    const sy = SP.B - v * SP.yS;
+    s += `<line x1="${SP.L}" y1="${sy}" x2="${SP.R}" y2="${sy}" stroke="#281808" stroke-width="1"/>`;
+  }
+
+  // Data points
+  PTS.forEach((p, i) => {
+    const {x, y} = toSVG(p.x, p.y);
+    const a = state.assigns[i];
+    const fill = a !== null ? COLORS[a] : '#5a7090';
+    const stroke = a !== null ? LIGHT[a] : '#8aaac0';
+    s += `<circle cx="${x}" cy="${y}" r="10" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+    s += `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="9" fill="white" font-weight="700" font-family="sans-serif">${p.id}</text>`;
+  });
+
+  // Centroids
+  if (state.centroids) {
+    state.centroids.forEach(c => {
+      const {x, y} = toSVG(c.x, c.y);
+      const sz = 11;
+      s += `<line x1="${x-sz}" y1="${y-sz}" x2="${x+sz}" y2="${y+sz}" stroke="${COLORS[c.c]}" stroke-width="3"/>`;
+      s += `<line x1="${x+sz}" y1="${y-sz}" x2="${x-sz}" y2="${y+sz}" stroke="${COLORS[c.c]}" stroke-width="3"/>`;
+      s += `<circle cx="${x}" cy="${y}" r="4" fill="white" opacity="0.8"/>`;
+      s += `<text x="${x+14}" y="${y+4}" font-size="10" fill="${LIGHT[c.c]}" font-weight="700" font-family="sans-serif">C${c.c}(${c.x},${c.y})</text>`;
+    });
+  }
+
+  // Axes
+  s += `<line x1="${SP.L}" y1="${SP.T}" x2="${SP.L}" y2="${SP.B}" stroke="#5a3010" stroke-width="2"/>`;
+  s += `<line x1="${SP.L}" y1="${SP.B}" x2="${SP.R}" y2="${SP.B}" stroke="#5a3010" stroke-width="2"/>`;
+  for (let v = 0; v <= 10; v += 2) {
+    s += `<text x="${SP.L+v*SP.xS}" y="${SP.B+16}" text-anchor="middle" font-size="11" fill="#9a7050" font-family="sans-serif">${v}</text>`;
+  }
+  for (let v = 0; v <= 10; v += 2) {
+    s += `<text x="${SP.L-6}" y="${SP.B-v*SP.yS+4}" text-anchor="end" font-size="11" fill="#9a7050" font-family="sans-serif">${v}</text>`;
+  }
+  const midX = (SP.L+SP.R)/2, midY = (SP.T+SP.B)/2;
+  s += `<text x="${midX}" y="410" text-anchor="middle" font-size="13" fill="#c09060" font-weight="700" font-family="sans-serif">x₁</text>`;
+  s += `<text x="12" y="${midY}" text-anchor="middle" font-size="13" fill="#c09060" font-weight="700" font-family="sans-serif" transform="rotate(-90,12,${midY})">x₂</text>`;
+
+  return s;
+}
+
+// ─── Inertia panel rendering ──────────────────────────────────────────────────
+const IC = {L:80, R:880, T:20, B:150};
+
+function renderInertia(state) {
+  let s = `<rect width="960" height="180" fill="#1a0c04"/>`;
+
+  if (state.showElbow) {
+    // Show elbow plot
+    const maxW = ELBOW_W[0] * 1.05;
+    const xS2 = (IC.R - IC.L) / (ELBOW_K.length - 1);
+    const yS2 = (IC.B - IC.T) / maxW;
+    let path = '';
+    ELBOW_K.forEach((k, i) => {
+      const sx = IC.L + i * xS2;
+      const sy = IC.B - ELBOW_W[i] * yS2;
+      path += (i===0 ? `M${sx},${sy}` : ` L${sx},${sy}`);
+    });
+    s += `<path d="${path}" fill="none" stroke="#d08020" stroke-width="2.5"/>`;
+    ELBOW_K.forEach((k, i) => {
+      const sx = IC.L + i * xS2;
+      const sy = IC.B - ELBOW_W[i] * yS2;
+      const isElbow = k === 3;
+      s += `<circle cx="${sx}" cy="${sy}" r="${isElbow?8:5}" fill="${isElbow?'#f0c060':'#a06020'}" stroke="${isElbow?'white':'none'}" stroke-width="2"/>`;
+      if (isElbow) {
+        s += `<text x="${sx}" y="${sy-12}" text-anchor="middle" font-size="10" fill="#f0c060" font-weight="700" font-family="sans-serif">← elbow (K=3)</text>`;
+      }
+      s += `<text x="${sx}" y="${IC.B+16}" text-anchor="middle" font-size="11" fill="#9a7050" font-family="sans-serif">K=${k}</text>`;
+      s += `<text x="${sx+6}" y="${sy-4}" font-size="9" fill="#c09060" font-family="sans-serif">${ELBOW_W[i].toFixed(0)}</text>`;
+    });
+    // Grid
+    [0, 50, 100, 150].forEach(v => {
+      const sy = IC.B - v * yS2;
+      if (sy >= IC.T) {
+        s += `<line x1="${IC.L}" y1="${sy}" x2="${IC.R}" y2="${sy}" stroke="#281808" stroke-width="1"/>`;
+        s += `<text x="${IC.L-5}" y="${sy+4}" text-anchor="end" font-size="10" fill="#9a7050" font-family="sans-serif">${v}</text>`;
+      }
+    });
+    s += `<text x="${(IC.L+IC.R)/2}" y="175" text-anchor="middle" font-size="11" fill="#9a7050" font-family="sans-serif">K (number of clusters)</text>`;
+    s += `<text x="11" y="${(IC.T+IC.B)/2}" text-anchor="middle" font-size="11" fill="#9a7050" font-family="sans-serif" transform="rotate(-90,11,${(IC.T+IC.B)/2})">WCSS</text>`;
+    // Axes
+    s += `<line x1="${IC.L}" y1="${IC.T}" x2="${IC.L}" y2="${IC.B}" stroke="#5a3010" stroke-width="1.5"/>`;
+    s += `<line x1="${IC.L}" y1="${IC.B}" x2="${IC.R}" y2="${IC.B}" stroke="#5a3010" stroke-width="1.5"/>`;
+    return s;
+  }
+
+  // Show iteration inertia bars
+  if (state.inertiaIdx === null) {
+    s += `<text x="480" y="95" text-anchor="middle" font-size="14" fill="#5a4030" font-family="sans-serif" font-style="italic">Inertia computed after each update step</text>`;
+    return s;
+  }
+
+  const maxI = 30;
+  const labels = ['After Iter 1\nUpdate', 'After Iter 2\nUpdate', 'Converged'];
+  const bw = 120, gap = 80;
+  const yS2 = (IC.B - IC.T) / maxI;
+
+  INERTIA_ITERS.forEach((val, i) => {
+    if (i > state.inertiaIdx) return;
+    const bx = IC.L + i * (bw + gap);
+    const bh = val * yS2;
+    const by = IC.B - bh;
+    const isNow = i === state.inertiaIdx;
+    s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${isNow?'#d08020':'#7a5010'}" rx="4"/>`;
+    s += `<text x="${bx+bw/2}" y="${by-6}" text-anchor="middle" font-size="12" fill="${isNow?'#f0c060':'#c09060'}" font-weight="700" font-family="sans-serif">${val.toFixed(1)}</text>`;
+    const lbls = labels[i].split('\n');
+    lbls.forEach((l, j) => {
+      s += `<text x="${bx+bw/2}" y="${IC.B+15+j*14}" text-anchor="middle" font-size="10" fill="#9a7050" font-family="sans-serif">${l}</text>`;
+    });
+  });
+
+  // Grid
+  [0, 10, 20, 30].forEach(v => {
+    const sy = IC.B - v * yS2;
+    s += `<line x1="${IC.L}" y1="${sy}" x2="${IC.R}" y2="${sy}" stroke="#281808" stroke-width="1"/>`;
+    s += `<text x="${IC.L-5}" y="${sy+4}" text-anchor="end" font-size="10" fill="#9a7050" font-family="sans-serif">${v}</text>`;
+  });
+  s += `<line x1="${IC.L}" y1="${IC.T}" x2="${IC.L}" y2="${IC.B}" stroke="#5a3010" stroke-width="1.5"/>`;
+  s += `<line x1="${IC.L}" y1="${IC.B}" x2="${IC.R}" y2="${IC.B}" stroke="#5a3010" stroke-width="1.5"/>`;
+  s += `<text x="11" y="${(IC.T+IC.B)/2}" text-anchor="middle" font-size="11" fill="#9a7050" font-family="sans-serif" transform="rotate(-90,11,${(IC.T+IC.B)/2})">WCSS</text>`;
+
+  return s;
+}
+
+// ─── State and navigation ─────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  const step = STEPS[currentStep];
+  document.getElementById('scatter').innerHTML = renderScatter(step.stateIdx);
+  document.getElementById('inertia').innerHTML = renderInertia(STATES[step.stateIdx]);
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body;
+  document.getElementById('step-counter').textContent = `Step ${currentStep+1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>

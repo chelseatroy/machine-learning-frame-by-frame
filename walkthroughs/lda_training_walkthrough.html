@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How LDA Learns — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#f2f4fb; color:#1a2040; }
+header { background:linear-gradient(135deg,#3a5a9a,#1e3a6a); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#dde4f5; border-bottom:1px solid #b0bce0; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#3a5a9a; }
+#plot-panel { flex:0 0 420px; }
+#plot-panel svg { display:block; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#2a4a8a; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#2a3a5a; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+.math-block { background:#e8ecf8; border-left:3px solid #3a5a9a; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; line-height:1.85; border-radius:0 6px 6px 0; color:#1e3a6a; }
+.good { color:#1a7840; font-weight:700; }
+.tag-b { display:inline-block; background:#3b82f6; color:white; padding:1px 7px; border-radius:4px; font-size:0.8rem; font-weight:700; }
+.tag-r { display:inline-block; background:#e05252; color:white; padding:1px 7px; border-radius:4px; font-size:0.8rem; font-weight:700; }
+.callout { background:#dce4f5; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#2a4a8a; line-height:1.6; }
+#proj-panel { margin-bottom:20px; }
+#proj-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#f2f4fb; border-top:1px solid #b0bce0; z-index:100; }
+.nav-bar button { background:#3a5a9a; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#2a4a8a; transform:translateY(-1px); }
+.nav-bar button:disabled { background:#a0b4d8; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#c0cce8; transition:background 0.2s; }
+.dot.active { background:#3a5a9a; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>How LDA Learns — Step by Step</h1>
+  <div id="step-counter">Step 1 of 8</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header">Feature Space (x₁ vs x₂)</div>
+      <svg id="scatter" width="420" height="415"></svg>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Algorithm Is Doing</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="proj-panel">
+    <div class="panel-header">Projected Distributions — Data Collapsed onto the Discriminant Axis</div>
+    <svg id="proj" viewBox="0 0 960 180" height="180"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── Dataset ─────────────────────────────────────────────────────────────────
+// Same 8-point dataset as AdaBoost
+const PTS = [
+  {id:1, x1:1, x2:6, cls:'blue'},
+  {id:2, x1:2, x2:7, cls:'blue'},
+  {id:3, x1:1, x2:4, cls:'blue'},
+  {id:4, x1:5, x2:7, cls:'blue'},
+  {id:5, x1:5, x2:2, cls:'red'},
+  {id:6, x1:6, x2:3, cls:'red'},
+  {id:7, x1:7, x2:4, cls:'red'},
+  {id:8, x1:6, x2:5, cls:'red'},
+];
+
+// Class means
+const BLUE_MEAN = {x1: 2.25, x2: 6.0};
+const RED_MEAN  = {x1: 6.0,  x2: 3.5};
+
+// LDA discriminant direction w (computed via S_W^{-1} (μ_B - μ_R))
+// S_W = [[12.75, 7], [7, 11]],  μ_B - μ_R = (-3.75, 2.5)
+// w = (-0.644, 0.637), normalized = (-0.710, 0.703)
+const W = {x1: -0.710, x2: 0.703};
+
+// Projection scores (w · x for each point)
+function proj(p) { return W.x1 * p.x1 + W.x2 * p.x2; }
+const SCORES = PTS.map(p => ({ ...p, score: proj(p) }));
+
+// Decision threshold (midpoint of class means projected)
+const THRESH = (proj(BLUE_MEAN) + proj(RED_MEAN)) / 2;  // ≈ 0.20
+
+// ─── Plot coordinate system ───────────────────────────────────────────────────
+const P = {L:54, R:394, T:14, B:374};
+const xS = (P.R-P.L)/8, yS = (P.B-P.T)/9;
+function toSVG(x1, x2) { return {x: P.L + x1*xS, y: P.B - x2*yS}; }
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+const STEPS = [
+  {
+    title: 'Step 1 — LDA: Find the Best Separating Direction',
+    show: 'data',
+    body: `<p><strong>Linear Discriminant Analysis (LDA)</strong> is a classification algorithm that works differently from logistic regression. Instead of fitting a decision boundary directly, LDA:</p>
+      <ol>
+        <li>Models each class as a <strong>Gaussian distribution</strong> in feature space</li>
+        <li>Finds the <strong>linear projection</strong> that best separates the class Gaussians</li>
+        <li>Uses Bayes' rule to classify new points</li>
+      </ol>
+      <p>We have 8 points: 4 <span class="tag-b">Blue</span> (upper-left) and 4 <span class="tag-r">Red</span> (lower-right). A line clearly separates them — LDA finds the optimal projection direction onto a 1D axis.</p>
+      <div class="callout">LDA assumes each class has the <em>same covariance matrix</em> (same shape Gaussian, different means). This is its key assumption — and its key weakness. Quadratic DA (QDA) relaxes it.</div>`
+  },
+  {
+    title: 'Step 2 — Class Means',
+    show: 'means',
+    body: `<p>First, compute the mean (centroid) of each class:</p>
+      <div class="math-block">
+        μ<sub>Blue</sub> = (1+2+1+5)/4, (6+7+4+7)/4<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; = (<span class="good">2.25</span>, <span class="good">6.0</span>)<br><br>
+        μ<sub>Red</sub>  = (5+6+7+6)/4, (2+3+4+5)/4<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; = (<span class="good">6.0</span>, <span class="good">3.5</span>)
+      </div>
+      <p>The X marks in the plot show the class centroids. They're well-separated — the blue centroid is upper-left and the red centroid is lower-right.</p>
+      <p>A naive approach: project data onto the <em>line connecting the means</em>. LDA does better by also accounting for how spread-out each class is.</p>
+      <div class="callout">If classes are compact (small spread) and far apart, any projection direction works. If one class is very spread-out, we need a direction that accounts for that spread to avoid overlap in the projection.</div>`
+  },
+  {
+    title: 'Step 3 — Within-Class Scatter (S_W)',
+    show: 'means',
+    body: `<p>The <strong>within-class scatter matrix</strong> S_W measures how spread-out each class is around its mean:</p>
+      <div class="math-block">
+        S_W = S<sub>Blue</sub> + S<sub>Red</sub><br><br>
+        S<sub>Blue</sub> = Σᵢ (xᵢ − μ_B)(xᵢ − μ_B)ᵀ<br>
+        S<sub>Red</sub>  = Σᵢ (xᵢ − μ_R)(xᵢ − μ_R)ᵀ<br><br>
+        S_W = [[12.75, 7.0 ],<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[ 7.0,  11.0]]
+      </div>
+      <p>S_W is symmetric and positive-definite. Large diagonal entries mean the class points are far from their centroid in that feature direction — i.e., each class is internally spread out.</p>
+      <div class="callout">S_W captures the <em>"difficulty"</em> of the classification: even if the means are far apart, large within-class scatter causes overlap. LDA finds a direction where classes are compact relative to their separation.</div>`
+  },
+  {
+    title: 'Step 4 — Between-Class Scatter (S_B)',
+    show: 'means',
+    body: `<p>The <strong>between-class scatter</strong> captures how far the class means are from each other:</p>
+      <div class="math-block">
+        μ_B − μ_R = (2.25 − 6.0, 6.0 − 3.5)<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; = (−3.75, 2.5)<br><br>
+        S_B = (μ_B − μ_R)(μ_B − μ_R)ᵀ<br><br>
+        S_B = [[14.06, −9.375],<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[−9.375, 6.25 ]]
+      </div>
+      <p>S_B is a rank-1 matrix (outer product of a vector with itself). It captures the <em>direction</em> from one class mean to the other — which is our target projection direction, before correcting for within-class spread.</p>
+      <div class="callout">The "Fisher criterion" is: maximize J(w) = wᵀS_B w / wᵀS_W w — find the direction w where between-class spread is large <em>relative to</em> within-class spread.</div>`
+  },
+  {
+    title: 'Step 5 — The LDA Solution: S_W⁻¹ (μ_B − μ_R)',
+    show: 'discriminant',
+    body: `<p>The optimal projection direction that maximizes the Fisher criterion is:</p>
+      <div class="math-block">
+        w* = S_W⁻¹ (μ_B − μ_R)<br><br>
+        S_W⁻¹ = (1/91.25) [[11, −7], [−7, 12.75]]<br><br>
+        w* = (1/91.25) [[11,−7],[−7,12.75]] × [−3.75, 2.5]<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;= (−0.644, 0.637)<br><br>
+        Normalized: w = (<span class="good">−0.710</span>, <span class="good">0.703</span>)
+      </div>
+      <p>The arrow on the plot shows the LDA discriminant direction. It runs diagonally from lower-right to upper-left — intuitively, it separates the red cluster (lower-right) from the blue cluster (upper-left).</p>
+      <div class="callout">S_W⁻¹ "warps" the mean-difference direction to account for the data's covariance structure. If both features were uncorrelated, we'd just project onto the raw mean-difference direction.</div>`
+  },
+  {
+    title: 'Step 6 — Project Data onto the Discriminant',
+    show: 'proj',
+    body: `<p>We compute a scalar <strong>projection score</strong> for each point by projecting onto w:</p>
+      <div class="math-block">
+        score(x) = w · x = −0.710·x₁ + 0.703·x₂
+      </div>
+      <p>Projection scores:</p>
+      <div class="math-block">
+        Blue (1,6): −0.71 + 4.22 = <span style="color:#3b82f6; font-weight:700">3.49</span><br>
+        Blue (2,7): −1.42 + 4.92 = <span style="color:#3b82f6; font-weight:700">3.50</span><br>
+        Blue (1,4): −0.71 + 2.81 = <span style="color:#3b82f6; font-weight:700">2.10</span><br>
+        Blue (5,7): −3.55 + 4.92 = <span style="color:#3b82f6; font-weight:700">1.37</span><br>
+        Red  (5,2): −3.55 + 1.41 = <span style="color:#e05252; font-weight:700">−2.14</span><br>
+        Red  (6,3): −4.26 + 2.11 = <span style="color:#e05252; font-weight:700">−2.15</span><br>
+        Red  (7,4): −4.97 + 2.81 = <span style="color:#e05252; font-weight:700">−2.16</span><br>
+        Red  (6,5): −4.26 + 3.52 = <span style="color:#e05252; font-weight:700">−0.74</span>
+      </div>
+      <p>All blue scores are positive; all red scores are negative. The classes are perfectly separated in 1D.</p>`
+  },
+  {
+    title: 'Step 7 — Decision Threshold',
+    show: 'thresh',
+    body: `<p>With equal priors (equal class sizes), the decision boundary is the <strong>midpoint</strong> of the two projected class means:</p>
+      <div class="math-block">
+        proj(μ_Blue) = −0.710·2.25 + 0.703·6.0 = +2.62<br>
+        proj(μ_Red)  = −0.710·6.0  + 0.703·3.5 = −1.81<br><br>
+        Threshold = (2.62 + (−1.81)) / 2 = <span class="good">0.405</span>
+      </div>
+      <p>Classification rule:</p>
+      <div class="math-block">
+        if  w · x &gt; 0.405  →  predict <span style="color:#3b82f6">Blue</span><br>
+        if  w · x ≤ 0.405  →  predict <span style="color:#e05252">Red</span>
+      </div>
+      <p>Check: all blue scores (1.37–3.50) &gt; 0.405 ✓. All red scores (−2.16 to −0.74) &lt; 0.405 ✓. Zero classification errors on this data.</p>
+      <div class="callout">With unequal priors (e.g. 90% blue, 10% red), the threshold shifts toward the minority class. LDA naturally incorporates priors via Bayes' rule.</div>`
+  },
+  {
+    title: 'Step 8 — LDA vs. Logistic Regression',
+    show: 'thresh',
+    body: `<p>Both LDA and logistic regression produce linear decision boundaries. The difference is in <em>how</em> they find that boundary:</p>
+      <ul>
+        <li><strong>Logistic regression</strong>: directly maximises conditional likelihood P(y|x) — discriminative</li>
+        <li><strong>LDA</strong>: models P(x|y) for each class (Gaussian), then uses Bayes' rule — generative</li>
+      </ul>
+      <p>When to prefer LDA:</p>
+      <ul>
+        <li>Small datasets (LDA has fewer parameters to estimate)</li>
+        <li>Classes are well-modeled as Gaussians</li>
+        <li>You also want dimensionality reduction (LDA as a transform, not just a classifier)</li>
+        <li>Multi-class with more than 2 classes (LDA generalizes cleanly)</li>
+      </ul>
+      <p>When to prefer logistic regression:</p>
+      <ul>
+        <li>You don't trust the Gaussian assumption</li>
+        <li>You want calibrated probabilities</li>
+      </ul>
+      <div class="callout">LDA also works as a supervised dimensionality reduction technique: project K-class data onto the (K−1)-dimensional subspace that best separates classes. This is "LDA as feature extractor" — similar to PCA but class-aware.</div>`
+  },
+];
+
+// ─── Scatter rendering ────────────────────────────────────────────────────────
+function renderScatter(mode) {
+  let s = `<rect width="420" height="415" fill="#0a1828"/>`;
+  for (let v = 0; v <= 8; v++) {
+    s += `<line x1="${P.L+v*xS}" y1="${P.T}" x2="${P.L+v*xS}" y2="${P.B}" stroke="#181828" stroke-width="1"/>`;
+  }
+  for (let v = 0; v <= 9; v++) {
+    s += `<line x1="${P.L}" y1="${P.B-v*yS}" x2="${P.R}" y2="${P.B-v*yS}" stroke="#181828" stroke-width="1"/>`;
+  }
+
+  // Class means
+  if (['means','discriminant','proj','thresh'].includes(mode)) {
+    const bm = toSVG(BLUE_MEAN.x1, BLUE_MEAN.x2);
+    const rm = toSVG(RED_MEAN.x1, RED_MEAN.x2);
+    const sz = 10;
+    s += `<line x1="${bm.x-sz}" y1="${bm.y}" x2="${bm.x+sz}" y2="${bm.y}" stroke="#3b82f6" stroke-width="3"/>`;
+    s += `<line x1="${bm.x}" y1="${bm.y-sz}" x2="${bm.x}" y2="${bm.y+sz}" stroke="#3b82f6" stroke-width="3"/>`;
+    s += `<line x1="${rm.x-sz}" y1="${rm.y}" x2="${rm.x+sz}" y2="${rm.y}" stroke="#e05252" stroke-width="3"/>`;
+    s += `<line x1="${rm.x}" y1="${rm.y-sz}" x2="${rm.x}" y2="${rm.y+sz}" stroke="#e05252" stroke-width="3"/>`;
+  }
+
+  // Discriminant direction arrow
+  if (['discriminant','proj','thresh'].includes(mode)) {
+    const mid = toSVG(4, 4.75);
+    const scale = 2.8;
+    const p1 = toSVG(4 - W.x1*scale, 4.75 - W.x2*scale);
+    const p2 = toSVG(4 + W.x1*scale, 4.75 + W.x2*scale);
+    s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#8aaae8" stroke-width="2.5" stroke-dasharray="none"/>`;
+    s += `<polygon points="${p2.x},${p2.y} ${p2.x-8*W.x1+5*W.x2},${p2.y-8*W.x2-5*W.x1} ${p2.x-8*W.x1-5*W.x2},${p2.y-8*W.x2+5*W.x1}" fill="#8aaae8"/>`;
+    s += `<text x="${p2.x+4}" y="${p2.y-4}" font-size="10" fill="#8aaae8" font-weight="700" font-family="sans-serif">w</text>`;
+  }
+
+  // Projection lines and decision boundary
+  if (['proj','thresh'].includes(mode)) {
+    // Project each point onto the discriminant line and draw projection line
+    PTS.forEach(p => {
+      const sc = W.x1*p.x1 + W.x2*p.x2;
+      // Project onto the direction through (4, 4.75)
+      const cx = 4 + W.x1*sc*0.0, cy = 4.75 + W.x2*sc*0.0; // not needed
+      // Foot of perpendicular from p onto the discriminant axis
+      const base = {x1: 4, x2: 4.75};
+      const t = W.x1*(p.x1-base.x1) + W.x2*(p.x2-base.x2);
+      const foot = {x1: base.x1 + W.x1*t, x2: base.x2 + W.x2*t};
+      const sp = toSVG(p.x1, p.x2);
+      const sf = toSVG(foot.x1, foot.x2);
+      s += `<line x1="${sp.x}" y1="${sp.y}" x2="${sf.x}" y2="${sf.y}" stroke="#5a7aaa" stroke-width="1" stroke-dasharray="3,2" opacity="0.6"/>`;
+    });
+  }
+
+  // Decision hyperplane (line perpendicular to w at threshold)
+  if (mode === 'thresh') {
+    // Threshold point on the discriminant axis
+    const base = {x1: 4, x2: 4.75};
+    const t_thresh = THRESH;
+    const tp = {x1: base.x1 + W.x1*t_thresh, x2: base.x2 + W.x2*t_thresh};
+    // Perpendicular direction
+    const perp = {x1: W.x2, x2: -W.x1};
+    const e1 = toSVG(tp.x1 + perp.x1*4, tp.x2 + perp.x2*4);
+    const e2 = toSVG(tp.x1 - perp.x1*4, tp.x2 - perp.x2*4);
+    s += `<line x1="${e1.x}" y1="${e1.y}" x2="${e2.x}" y2="${e2.y}" stroke="#e8d050" stroke-width="2" stroke-dasharray="8,4"/>`;
+    s += `<text x="${e1.x+4}" y="${e1.y+4}" font-size="10" fill="#e8d050" font-family="sans-serif">decision boundary</text>`;
+  }
+
+  // Axes
+  s += `<line x1="${P.L}" y1="${P.T}" x2="${P.L}" y2="${P.B}" stroke="#2a5070" stroke-width="2"/>`;
+  s += `<line x1="${P.L}" y1="${P.B}" x2="${P.R}" y2="${P.B}" stroke="#2a5070" stroke-width="2"/>`;
+  for (let v = 0; v <= 8; v += 2) {
+    s += `<text x="${P.L+v*xS}" y="${P.B+16}" text-anchor="middle" font-size="11" fill="#5a8898" font-family="sans-serif">${v}</text>`;
+  }
+  for (let v = 0; v <= 8; v += 2) {
+    s += `<text x="${P.L-6}" y="${P.B-v*yS+4}" text-anchor="end" font-size="11" fill="#5a8898" font-family="sans-serif">${v}</text>`;
+  }
+  const midX = (P.L+P.R)/2, midY = (P.T+P.B)/2;
+  s += `<text x="${midX}" y="410" text-anchor="middle" font-size="13" fill="#7aacc0" font-weight="700" font-family="sans-serif">x₁</text>`;
+  s += `<text x="12" y="${midY}" text-anchor="middle" font-size="13" fill="#7aacc0" font-weight="700" font-family="sans-serif" transform="rotate(-90,12,${midY})">x₂</text>`;
+
+  // Data points
+  PTS.forEach(p => {
+    const {x, y} = toSVG(p.x1, p.x2);
+    if (p.cls === 'blue') {
+      s += `<circle cx="${x}" cy="${y}" r="8" fill="#3b82f6" stroke="white" stroke-width="2"/>`;
+      s += `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="9" fill="white" font-weight="700" font-family="sans-serif">B</text>`;
+    } else {
+      const d = 9;
+      s += `<polygon points="${x},${y-d} ${x+d},${y} ${x},${y+d} ${x-d},${y}" fill="#e05252" stroke="white" stroke-width="2"/>`;
+      s += `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="9" fill="white" font-weight="700" font-family="sans-serif">R</text>`;
+    }
+  });
+
+  return s;
+}
+
+// ─── Projection panel ─────────────────────────────────────────────────────────
+const PR = {L:80, R:880, T:30, B:150};
+
+function renderProj(mode) {
+  let s = `<rect width="960" height="180" fill="#0a1828"/>`;
+
+  if (!['proj','thresh'].includes(mode)) {
+    s += `<text x="480" y="95" text-anchor="middle" font-size="14" fill="#4a6a80" font-family="sans-serif" font-style="italic">Projection shown once discriminant direction is computed (Step 6)</text>`;
+    return s;
+  }
+
+  const scores = SCORES.map(p => p.score);
+  const minS = Math.min(...scores) - 0.5;
+  const maxS = Math.max(...scores) + 0.5;
+  const xS2 = (PR.R - PR.L) / (maxS - minS);
+
+  // Axis
+  s += `<line x1="${PR.L}" y1="${PR.B}" x2="${PR.R}" y2="${PR.B}" stroke="#2a5070" stroke-width="2"/>`;
+
+  // Tick marks
+  for (let v = Math.ceil(minS); v <= Math.floor(maxS); v++) {
+    const sx = PR.L + (v - minS) * xS2;
+    s += `<line x1="${sx}" y1="${PR.B}" x2="${sx}" y2="${PR.B+6}" stroke="#5a8898" stroke-width="1"/>`;
+    s += `<text x="${sx}" y="${PR.B+18}" text-anchor="middle" font-size="10" fill="#5a8898" font-family="sans-serif">${v}</text>`;
+  }
+
+  // Threshold line
+  if (mode === 'thresh') {
+    const tx = PR.L + (THRESH - minS) * xS2;
+    s += `<line x1="${tx}" y1="${PR.T}" x2="${tx}" y2="${PR.B}" stroke="#e8d050" stroke-width="2" stroke-dasharray="6,3"/>`;
+    s += `<text x="${tx}" y="${PR.T-4}" text-anchor="middle" font-size="10" fill="#e8d050" font-family="sans-serif">threshold=${THRESH.toFixed(2)}</text>`;
+  }
+
+  // Points
+  SCORES.forEach((p, i) => {
+    const sx = PR.L + (p.score - minS) * xS2;
+    const sy = p.cls === 'blue' ? PR.T + 40 : PR.T + 80;
+    if (p.cls === 'blue') {
+      s += `<circle cx="${sx}" cy="${sy}" r="9" fill="#3b82f6" stroke="white" stroke-width="1.5"/>`;
+      s += `<text x="${sx}" y="${sy+4}" text-anchor="middle" font-size="8" fill="white" font-weight="700" font-family="sans-serif">B${p.id}</text>`;
+    } else {
+      const d = 8;
+      s += `<polygon points="${sx},${sy-d} ${sx+d},${sy} ${sx},${sy+d} ${sx-d},${sy}" fill="#e05252" stroke="white" stroke-width="1.5"/>`;
+      s += `<text x="${sx}" y="${sy+4}" text-anchor="middle" font-size="8" fill="white" font-weight="700" font-family="sans-serif">R${p.id}</text>`;
+    }
+    s += `<text x="${sx}" y="${sy+22}" text-anchor="middle" font-size="9" fill="#7aacc0" font-family="sans-serif">${p.score.toFixed(2)}</text>`;
+  });
+
+  // Class labels
+  s += `<text x="${PR.L-10}" y="${PR.T+44}" text-anchor="end" font-size="11" fill="#3b82f6" font-weight="700" font-family="sans-serif">Blue</text>`;
+  s += `<text x="${PR.L-10}" y="${PR.T+84}" text-anchor="end" font-size="11" fill="#e05252" font-weight="700" font-family="sans-serif">Red</text>`;
+
+  // Axis label
+  s += `<text x="${(PR.L+PR.R)/2}" y="175" text-anchor="middle" font-size="11" fill="#5a8898" font-family="sans-serif">LDA projection score (w · x)</text>`;
+
+  return s;
+}
+
+// ─── State and navigation ─────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  const step = STEPS[currentStep];
+  document.getElementById('scatter').innerHTML = renderScatter(step.show);
+  document.getElementById('proj').innerHTML = renderProj(step.show);
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body;
+  document.getElementById('step-counter').textContent = `Step ${currentStep+1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>

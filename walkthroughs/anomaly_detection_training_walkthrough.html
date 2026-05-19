@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How Anomaly Detection Learns — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#fbf2f2; color:#280a0a; }
+header { background:linear-gradient(135deg,#8a2020,#5a1010); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#f5d8d8; border-bottom:1px solid #d09090; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#8a2020; }
+#plot-panel { flex:0 0 420px; }
+#plot-panel svg { display:block; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#6a1010; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#3a1010; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+.math-block { background:#fae8e8; border-left:3px solid #8a2020; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; line-height:1.85; border-radius:0 6px 6px 0; color:#5a1010; }
+.good { color:#1a7840; font-weight:700; }
+.bad { color:#c03030; font-weight:700; }
+.callout { background:#f0d0d0; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#6a1010; line-height:1.6; }
+#score-panel { margin-bottom:20px; }
+#score-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#fbf2f2; border-top:1px solid #d09090; z-index:100; }
+.nav-bar button { background:#8a2020; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#5a1010; transform:translateY(-1px); }
+.nav-bar button:disabled { background:#c88888; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#d8b0b0; transition:background 0.2s; }
+.dot.active { background:#8a2020; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>How Anomaly Detection Learns — Step by Step</h1>
+  <div id="step-counter">Step 1 of 9</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header">Feature Space</div>
+      <svg id="scatter" width="420" height="415"></svg>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Algorithm Is Doing</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="score-panel">
+    <div class="panel-header">Anomaly Scores — Isolation Forest (higher score = more anomalous)</div>
+    <svg id="scores" viewBox="0 0 960 180" height="180"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── Dataset ─────────────────────────────────────────────────────────────────
+// 8 "normal" points in a compact cluster, 2 anomalies far away
+const NORMAL = [
+  {id:1,  x:2.0, y:2.0},
+  {id:2,  x:3.0, y:3.0},
+  {id:3,  x:2.0, y:4.0},
+  {id:4,  x:4.0, y:2.0},
+  {id:5,  x:3.0, y:5.0},
+  {id:6,  x:5.0, y:3.0},
+  {id:7,  x:4.0, y:4.0},
+  {id:8,  x:2.0, y:3.0},
+];
+const ANOMALIES = [
+  {id:'A', x:9.0, y:9.0},
+  {id:'B', x:0.5, y:8.5},
+];
+const ALL_PTS = [...NORMAL, ...ANOMALIES];
+
+// Pre-computed Isolation Forest scores (0=normal, 1=anomaly)
+// Score = 2^(-avg_path_length / c(n)),  threshold typically 0.5-0.6
+const SCORES = {
+  1: 0.41, 2: 0.43, 3: 0.42, 4: 0.40, 5: 0.44, 6: 0.41, 7: 0.43, 8: 0.42,
+  'A': 0.87, 'B': 0.84,
+};
+
+// Average path lengths (for explanation) — shorter = more anomalous
+const PATH_LENS = {
+  1:7.1, 2:6.8, 3:7.0, 4:7.2, 5:6.9, 6:7.1, 7:6.8, 8:7.0,
+  'A':2.3, 'B':2.7,
+};
+
+// Decision threshold
+const THRESHOLD = 0.60;
+
+// ─── Plot coordinate system ───────────────────────────────────────────────────
+const SP = {L:50, R:394, T:14, B:374};
+SP.xS = (SP.R - SP.L) / 11;
+SP.yS = (SP.B - SP.T) / 11;
+function toSVG(x, y) { return {x: SP.L + x*SP.xS, y: SP.B - y*SP.yS}; }
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+const STEPS = [
+  {
+    title: 'Step 1 — What is Anomaly Detection?',
+    mode: 'data', showThreshold: false,
+    body: `<p><strong>Anomaly detection</strong> (outlier detection) finds data points that don't fit the learned pattern of "normal" data. Unlike classification, we have no labels — we just define "normal" from the training data and flag anything different.</p>
+      <p>Common applications:</p>
+      <ul>
+        <li><strong>Fraud detection</strong>: unusual credit card transactions</li>
+        <li><strong>Network security</strong>: unusual traffic patterns (intrusion detection)</li>
+        <li><strong>Manufacturing</strong>: defective products on a production line</li>
+        <li><strong>Medicine</strong>: abnormal lab values in patient records</li>
+      </ul>
+      <p>Our dataset: 8 normal points clustered around (2–5, 2–5), and 2 obvious anomalies at (9,9) and (0.5,8.5) — far outside the normal region.</p>
+      <div class="callout">The challenge in real applications: anomalies are rare, unlabeled, and often have diverse characteristics. "Anomaly" is a relative concept — we need to first define what counts as "normal."</div>`
+  },
+  {
+    title: 'Step 2 — The Normal Region',
+    mode: 'normal',
+    body: `<p>In practice, we train on a dataset assumed to be mostly normal (or entirely normal). The algorithm learns the boundaries of the normal region.</p>
+      <p>The 8 normal points form a compact cluster. Key properties:</p>
+      <ul>
+        <li>Mean: approximately (3.0, 3.25)</li>
+        <li>Spread: roughly 1–2 units in each direction</li>
+        <li>No obvious sub-clusters</li>
+      </ul>
+      <p>Two anomalies are shown in red diamonds — they fall far outside the normal cluster. A good anomaly detector should flag them.</p>
+      <div class="callout">Most anomaly detection algorithms are <em>unsupervised</em>: they train on the normal data (or a mix) and learn a model of normality. Any point that doesn't fit the model well gets a high anomaly score.</div>`
+  },
+  {
+    title: 'Step 3 — Isolation Forest: The Key Idea',
+    mode: 'normal',
+    body: `<p><strong>Isolation Forest</strong> rests on a simple intuition: <em>anomalies are easier to isolate than normal points.</em></p>
+      <p>Imagine drawing random splits (hyperplanes) in the feature space:</p>
+      <ul>
+        <li><strong>Normal points</strong> are in a dense cluster — many nearby neighbors — so it takes <em>many splits</em> to isolate one</li>
+        <li><strong>Anomalies</strong> are far from everything else — they're already isolated — so it takes <em>very few splits</em> to isolate one</li>
+      </ul>
+      <p>An "isolation tree" makes random splits until each point is in its own leaf. The depth at which a point is isolated = its path length.</p>
+      <div class="callout">This is fundamentally different from other anomaly detectors: Isolation Forest does not model the normal distribution. It works without any assumption about what "normal" looks like — purely based on how easy or hard a point is to isolate.</div>`
+  },
+  {
+    title: 'Step 4 — Building an Isolation Tree',
+    mode: 'tree',
+    body: `<p>Each isolation tree is built by:</p>
+      <ol>
+        <li>Pick a random feature (x₁ or x₂)</li>
+        <li>Pick a random split value within the feature's range</li>
+        <li>Split the current node's data into left and right</li>
+        <li>Repeat until each node has only 1 point (or max depth reached)</li>
+      </ol>
+      <p>The plot shows one example tree's splits. Notice:</p>
+      <ul>
+        <li>Anomaly <strong>A (9,9)</strong>: isolated by the very first split (x₁ &gt; 7 → only A is there). <strong>Path length = 1</strong></li>
+        <li>Normal point <strong>pt 2 (3,3)</strong>: surrounded by 7 other normal points — takes many more splits. <strong>Path length ≈ 7</strong></li>
+      </ul>
+      <div class="callout">Each tree uses a random subsample of the data (typically 256 points from larger datasets). Many different trees are built, and path lengths are averaged — this is the "Forest" in Isolation Forest.</div>`
+  },
+  {
+    title: 'Step 5 — Anomaly Score from Average Path Length',
+    mode: 'tree',
+    body: `<p>We build 100 trees and average the path length for each point. Then normalize into a score between 0 and 1:</p>
+      <div class="math-block">
+        score(x) = 2^(− avg_path_length / c(n))<br><br>
+        c(n) = 2·H(n−1) − (2·(n−1)/n)  [normalisation, H = harmonic number]<br><br>
+        score → 1.0: very short path → anomaly<br>
+        score → 0.5: average path   → normal<br>
+        score → 0.0: very long path → very normal
+      </div>
+      <p>Average path lengths:</p>
+      <div class="math-block">
+        Anomaly A (9,9):    avg path = 2.3 → <span class="bad">score = 0.87</span><br>
+        Anomaly B (0.5,8.5): avg path = 2.7 → <span class="bad">score = 0.84</span><br>
+        Normal pt 2 (3,3): avg path = 6.8 → <span class="good">score = 0.43</span><br>
+        Normal pt 4 (4,2): avg path = 7.2 → <span class="good">score = 0.40</span>
+      </div>`
+  },
+  {
+    title: 'Step 6 — Scores for All Points',
+    mode: 'scored',
+    body: `<p>All 10 points now have anomaly scores. Look at the bar chart below:</p>
+      <div class="math-block">
+        Anomaly A (9,9):     0.87  ← clearly anomalous<br>
+        Anomaly B (0.5,8.5): 0.84  ← clearly anomalous<br>
+        ───────────────────────────<br>
+        Normal pt 5 (3,5):   0.44<br>
+        Normal pt 2 (3,3):   0.43<br>
+        Normal pt 1 (2,2):   0.41<br>
+        Normal pt 4 (4,2):   0.40<br>
+        ··· (all normals between 0.40–0.44)
+      </div>
+      <p>There's a clear <strong>gap</strong> between the two anomalies (0.84–0.87) and the 8 normal points (0.40–0.44). A threshold anywhere between 0.50 and 0.80 would correctly classify all 10 points.</p>
+      <div class="callout">In practice the gap is rarely this clean. Real anomaly detection requires careful threshold calibration and validation against known anomalies (if any exist).</div>`
+  },
+  {
+    title: 'Step 7 — Setting the Threshold',
+    mode: 'scored', showThreshold: true,
+    body: `<p>We set a threshold (dashed red line) at <strong>0.60</strong>. Points above the threshold are flagged as anomalies.</p>
+      <div class="math-block">
+        Decision rule:<br>
+        if score(x) &gt; 0.60  →  <span class="bad">ANOMALY</span><br>
+        if score(x) ≤ 0.60  →  <span class="good">normal</span>
+      </div>
+      <p>Result: both anomalies flagged, all 8 normal points pass. Zero false positives, zero false negatives on this clean example.</p>
+      <p>How to choose the threshold in practice:</p>
+      <ul>
+        <li><strong>Known contamination rate</strong>: flag the top k% of scores (k = expected anomaly rate)</li>
+        <li><strong>Validation set</strong>: if some labeled anomalies exist, tune threshold to maximize F1</li>
+        <li><strong>sklearn default</strong>: <code>contamination='auto'</code> uses a threshold based on training scores</li>
+      </ul>`
+  },
+  {
+    title: 'Step 8 — One-Class SVM: A Different Approach',
+    mode: 'ocsvm',
+    body: `<p><strong>One-Class SVM (OC-SVM)</strong> takes a completely different approach. Instead of measuring isolation depth, it finds the smallest hypersphere (or hyperplane in a kernel space) that contains most of the training data.</p>
+      <div class="math-block">
+        Objective: find a hypersphere with center c, radius R<br>
+        such that most training points satisfy ||φ(x) − c||² ≤ R²<br><br>
+        ν parameter: upper bound on fraction of outliers<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;ν=0.1 → at most 10% of training points excluded
+      </div>
+      <p>The boundary in the plot (dashed ellipse) shows the decision region learned by OC-SVM with an RBF kernel. Points outside → anomaly.</p>
+      <p><strong>OC-SVM with RBF kernel</strong> can learn non-convex normal regions — unlike a simple Gaussian model which gives an elliptical boundary.</p>
+      <div class="callout">OC-SVM is slower than Isolation Forest (O(n²) in the kernel matrix) and more sensitive to the choice of kernel and ν. For large datasets, Isolation Forest is strongly preferred. For small datasets with complex normal regions, OC-SVM can be more accurate.</div>`
+  },
+  {
+    title: 'Step 9 — Comparison and When to Use Each',
+    mode: 'scored', showThreshold: true,
+    body: `<p>Choosing an anomaly detection method:</p>
+      <table style="width:100%; font-size:0.88rem; border-collapse:collapse; margin-bottom:10px;">
+        <tr style="font-weight:700; color:#6a1010; border-bottom:1px solid #d09090;">
+          <td style="padding:4px 8px">Property</td>
+          <td style="padding:4px 8px">Isolation Forest</td>
+          <td style="padding:4px 8px">One-Class SVM</td>
+          <td style="padding:4px 8px">Z-Score / Gaussian</td>
+        </tr>
+        <tr><td style="padding:4px 8px">Speed</td><td style="padding:4px 8px"><span class="good">Fast (O(n log n))</span></td><td style="padding:4px 8px">Slow (O(n²))</td><td style="padding:4px 8px">Very fast</td></tr>
+        <tr><td style="padding:4px 8px">Scalability</td><td style="padding:4px 8px"><span class="good">Excellent</span></td><td style="padding:4px 8px">Poor (large n)</td><td style="padding:4px 8px">Excellent</td></tr>
+        <tr><td style="padding:4px 8px">Shape of normal</td><td style="padding:4px 8px"><span class="good">Any shape</span></td><td style="padding:4px 8px">Any (kernel)</td><td style="padding:4px 8px">Elliptical only</td></tr>
+        <tr><td style="padding:4px 8px">High dimensions</td><td style="padding:4px 8px"><span class="good">Good</span></td><td style="padding:4px 8px">OK</td><td style="padding:4px 8px">Breaks down</td></tr>
+        <tr><td style="padding:4px 8px">Contamination</td><td style="padding:4px 8px">Set <code>contamination</code></td><td style="padding:4px 8px">Set ν</td><td style="padding:4px 8px">Set σ threshold</td></tr>
+      </table>
+      <p><strong>Recommendation:</strong> Start with <strong>Isolation Forest</strong> — it's fast, assumption-free, and works well in practice. Switch to OC-SVM for small high-quality datasets. Use statistical methods (Z-score, Mahalanobis distance) when you're confident the normal data is Gaussian.</p>
+      <div class="callout">In sklearn: <code>IsolationForest(contamination=0.1).fit(X_train)</code>, then <code>.predict(X_test)</code> returns +1 (normal) or −1 (anomaly). <code>.score_samples(X)</code> returns raw anomaly scores.</div>`
+  },
+];
+
+// ─── Scatter rendering ────────────────────────────────────────────────────────
+function renderScatter(mode) {
+  let s = `<rect width="420" height="415" fill="#1c0808"/>`;
+  for (let v = 0; v <= 11; v++) {
+    const sx = SP.L + v * SP.xS;
+    s += `<line x1="${sx}" y1="${SP.T}" x2="${sx}" y2="${SP.B}" stroke="#280808" stroke-width="1"/>`;
+  }
+  for (let v = 0; v <= 11; v++) {
+    const sy = SP.B - v * SP.yS;
+    s += `<line x1="${SP.L}" y1="${sy}" x2="${SP.R}" y2="${sy}" stroke="#280808" stroke-width="1"/>`;
+  }
+
+  // OC-SVM boundary (ellipse around normal cluster)
+  if (mode === 'ocsvm') {
+    const center = toSVG(3.3, 3.3);
+    s += `<ellipse cx="${center.x}" cy="${center.y}" rx="${SP.xS*2.8}" ry="${SP.yS*2.6}" fill="#8a2020" opacity="0.08" stroke="#c04040" stroke-width="2" stroke-dasharray="8,5"/>`;
+    s += `<text x="${center.x+SP.xS*2.8+4}" y="${center.y}" font-size="10" fill="#c04040" font-family="sans-serif">OC-SVM boundary</text>`;
+  }
+
+  // Tree splits (visual approximation for one isolation tree)
+  if (mode === 'tree') {
+    // Split 1: x=7 (vertical) — isolates anomaly A
+    const s1x = SP.L + 7 * SP.xS;
+    s += `<line x1="${s1x}" y1="${SP.T}" x2="${s1x}" y2="${SP.B}" stroke="#c04040" stroke-width="1.5" stroke-dasharray="6,4" opacity="0.8"/>`;
+    s += `<text x="${s1x+3}" y="${SP.T+14}" font-size="9" fill="#c04040" font-family="sans-serif">x₁&lt;7</text>`;
+    // Split 2: x2=6.5 in left region (isolates B)
+    const s2y = SP.B - 6.5 * SP.yS;
+    s += `<line x1="${SP.L}" y1="${s2y}" x2="${s1x}" y2="${s2y}" stroke="#e07070" stroke-width="1.2" stroke-dasharray="5,4" opacity="0.7"/>`;
+    s += `<text x="${SP.L+3}" y="${s2y-4}" font-size="9" fill="#e07070" font-family="sans-serif">x₂&lt;6.5</text>`;
+    // Label anomaly isolation
+    const pa = toSVG(9.0, 9.0);
+    s += `<text x="${pa.x-5}" y="${pa.y-18}" text-anchor="middle" font-size="9" fill="#ff8080" font-family="sans-serif">isolated in 1 split!</text>`;
+  }
+
+  // Normal region highlight
+  if (['normal','scored','ocsvm'].includes(mode)) {
+    const ctr = toSVG(3.3, 3.3);
+    s += `<ellipse cx="${ctr.x}" cy="${ctr.y}" rx="${SP.xS*2.2}" ry="${SP.yS*2}" fill="#2a7a5a" opacity="0.06"/>`;
+  }
+
+  // Normal points
+  const showAll = ['normal','tree','scored','ocsvm'].includes(mode);
+  NORMAL.forEach(p => {
+    const {x, y} = toSVG(p.x, p.y);
+    const isFlagged = false;
+    s += `<circle cx="${x}" cy="${y}" r="9" fill="#3a7a60" stroke="#80d0a8" stroke-width="2"/>`;
+    s += `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="8" fill="white" font-weight="700" font-family="sans-serif">${p.id}</text>`;
+    if (mode === 'scored') {
+      const sc = SCORES[p.id];
+      s += `<text x="${x}" y="${y-14}" text-anchor="middle" font-size="8" fill="#80d0a8" font-family="sans-serif">${sc.toFixed(2)}</text>`;
+    }
+  });
+
+  // Anomaly points
+  const showAnomalies = mode !== 'data';
+  if (showAnomalies) {
+    ANOMALIES.forEach(p => {
+      const {x, y} = toSVG(p.x, p.y);
+      const d = 11;
+      s += `<polygon points="${x},${y-d*1.3} ${x+d*1.3},${y} ${x},${y+d*1.3} ${x-d*1.3},${y}" fill="#c03030" stroke="#ff8080" stroke-width="2"/>`;
+      s += `<text x="${x}" y="${y+4}" text-anchor="middle" font-size="9" fill="white" font-weight="700" font-family="sans-serif">${p.id}</text>`;
+      if (mode === 'scored') {
+        const sc = SCORES[p.id];
+        s += `<text x="${x}" y="${y-16}" text-anchor="middle" font-size="9" fill="#ff8080" font-weight="700" font-family="sans-serif">${sc.toFixed(2)}</text>`;
+      }
+    });
+  }
+
+  // Legend
+  const lx = SP.L + 4, ly = SP.T + 8;
+  s += `<rect x="${lx}" y="${ly}" width="120" height="${showAnomalies?48:28}" rx="5" fill="#1c0808" opacity="0.9"/>`;
+  s += `<circle cx="${lx+13}" cy="${ly+13}" r="7" fill="#3a7a60" stroke="#80d0a8" stroke-width="1.5"/>`;
+  s += `<text x="${lx+26}" y="${ly+17}" font-size="10" fill="#80d0a8" font-family="sans-serif">Normal (${NORMAL.length})</text>`;
+  if (showAnomalies) {
+    const dx=lx+13, dy=ly+33, dd=6;
+    s += `<polygon points="${dx},${dy-dd} ${dx+dd},${dy} ${dx},${dy+dd} ${dx-dd},${dy}" fill="#c03030" stroke="#ff8080" stroke-width="1.5"/>`;
+    s += `<text x="${lx+26}" y="${ly+37}" font-size="10" fill="#ff8080" font-family="sans-serif">Anomaly (${ANOMALIES.length})</text>`;
+  }
+
+  // Axes
+  s += `<line x1="${SP.L}" y1="${SP.T}" x2="${SP.L}" y2="${SP.B}" stroke="#602020" stroke-width="2"/>`;
+  s += `<line x1="${SP.L}" y1="${SP.B}" x2="${SP.R}" y2="${SP.B}" stroke="#602020" stroke-width="2"/>`;
+  for (let v = 0; v <= 10; v += 2) {
+    s += `<text x="${SP.L+v*SP.xS}" y="${SP.B+16}" text-anchor="middle" font-size="11" fill="#9a5050" font-family="sans-serif">${v}</text>`;
+  }
+  for (let v = 0; v <= 10; v += 2) {
+    s += `<text x="${SP.L-6}" y="${SP.B-v*SP.yS+4}" text-anchor="end" font-size="11" fill="#9a5050" font-family="sans-serif">${v}</text>`;
+  }
+  const midX = (SP.L+SP.R)/2, midY = (SP.T+SP.B)/2;
+  s += `<text x="${midX}" y="410" text-anchor="middle" font-size="13" fill="#c07070" font-weight="700" font-family="sans-serif">x₁</text>`;
+  s += `<text x="12" y="${midY}" text-anchor="middle" font-size="13" fill="#c07070" font-weight="700" font-family="sans-serif" transform="rotate(-90,12,${midY})">x₂</text>`;
+
+  return s;
+}
+
+// ─── Score panel rendering ─────────────────────────────────────────────────────
+const SC = {L:60, R:900, T:15, B:148};
+
+function renderScores(mode, showThreshold) {
+  let s = `<rect width="960" height="180" fill="#1c0808"/>`;
+
+  if (['data','normal','tree'].includes(mode)) {
+    const msg = mode === 'tree' ? 'Scores computed after building all trees (Step 6)' : 'Scores computed using Isolation Forest (Step 5–6)';
+    s += `<text x="480" y="95" text-anchor="middle" font-size="14" fill="#602020" font-family="sans-serif" font-style="italic">${msg}</text>`;
+    return s;
+  }
+
+  const pts = ALL_PTS;
+  const bw = (SC.R - SC.L) / (pts.length + 1);
+  const maxScore = 1.0;
+  const yS2 = (SC.B - SC.T) / maxScore;
+
+  // Threshold line
+  if (showThreshold) {
+    const ty = SC.B - THRESHOLD * yS2;
+    s += `<line x1="${SC.L}" y1="${ty}" x2="${SC.R}" y2="${ty}" stroke="#c04040" stroke-width="2" stroke-dasharray="6,3"/>`;
+    s += `<text x="${SC.R+4}" y="${ty+4}" font-size="10" fill="#c04040" font-family="sans-serif">threshold=${THRESHOLD}</text>`;
+  }
+
+  // Grid
+  [0, 0.25, 0.5, 0.75, 1.0].forEach(v => {
+    const sy = SC.B - v * yS2;
+    s += `<line x1="${SC.L}" y1="${sy}" x2="${SC.R}" y2="${sy}" stroke="#280808" stroke-width="1"/>`;
+    s += `<text x="${SC.L-5}" y="${sy+4}" text-anchor="end" font-size="10" fill="#9a5050" font-family="sans-serif">${v.toFixed(2)}</text>`;
+  });
+
+  // Bars
+  pts.forEach((p, i) => {
+    const sc = SCORES[p.id];
+    const bx = SC.L + (i + 0.5) * bw;
+    const bh = sc * yS2;
+    const isAnomaly = sc > THRESHOLD;
+    const barColor = isAnomaly ? '#c03030' : '#3a7a60';
+    const labelColor = isAnomaly ? '#ff8080' : '#80d0a8';
+    s += `<rect x="${bx - bw*0.35}" y="${SC.B - bh}" width="${bw*0.7}" height="${bh}" fill="${barColor}" rx="3"/>`;
+    s += `<text x="${bx}" y="${SC.B - bh - 5}" text-anchor="middle" font-size="9" fill="${labelColor}" font-weight="700" font-family="sans-serif">${sc.toFixed(2)}</text>`;
+    s += `<text x="${bx}" y="${SC.B + 14}" text-anchor="middle" font-size="9" fill="${labelColor}" font-family="sans-serif">${typeof p.id === 'string' ? 'Anom '+p.id : 'pt'+p.id}</text>`;
+    if (isAnomaly && showThreshold) {
+      s += `<text x="${bx}" y="${SC.B + 26}" text-anchor="middle" font-size="8" fill="#c04040" font-weight="700" font-family="sans-serif">FLAGGED</text>`;
+    }
+  });
+
+  // Axes
+  s += `<line x1="${SC.L}" y1="${SC.T}" x2="${SC.L}" y2="${SC.B}" stroke="#602020" stroke-width="1.5"/>`;
+  s += `<line x1="${SC.L}" y1="${SC.B}" x2="${SC.R}" y2="${SC.B}" stroke="#602020" stroke-width="1.5"/>`;
+  s += `<text x="${(SC.L+SC.R)/2}" y="175" text-anchor="middle" font-size="11" fill="#9a5050" font-family="sans-serif">Data Point</text>`;
+  s += `<text x="11" y="${(SC.T+SC.B)/2}" text-anchor="middle" font-size="11" fill="#9a5050" font-family="sans-serif" transform="rotate(-90,11,${(SC.T+SC.B)/2})">Anomaly Score</text>`;
+
+  return s;
+}
+
+// ─── State and navigation ─────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  const step = STEPS[currentStep];
+  document.getElementById('scatter').innerHTML = renderScatter(step.mode);
+  document.getElementById('scores').innerHTML = renderScores(step.mode, !!step.showThreshold);
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body;
+  document.getElementById('step-counter').textContent = `Step ${currentStep+1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>

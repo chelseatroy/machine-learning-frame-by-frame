@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How Ridge &amp; Lasso Learn — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#f5faf7; color:#1a2e20; }
+header { background:linear-gradient(135deg,#2a5c45,#1a3d2e); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#daeee4; border-bottom:1px solid #9acfb5; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#2a5c45; }
+#plot-panel { flex:0 0 420px; }
+#plot-panel svg { display:block; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#1e6e40; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#2a4a35; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+.math-block { background:#e8f6ee; border-left:3px solid #2a5c45; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; line-height:1.85; border-radius:0 6px 6px 0; color:#1e6040; }
+.good { color:#1a7840; font-weight:700; }
+.note { color:#1e6e40; font-weight:700; }
+.callout { background:#d4eee0; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#2a5c45; line-height:1.6; }
+#path-panel { margin-bottom:20px; }
+#path-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#f5faf7; border-top:1px solid #c8e0d0; z-index:100; }
+.nav-bar button { background:#2a5c45; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#1e4433; transform:translateY(-1px); }
+.nav-bar button:active { transform:translateY(0); }
+.nav-bar button:disabled { background:#a8d8b8; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#b8d8c8; transition:background 0.2s; }
+.dot.active { background:#2a5c45; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>How Ridge &amp; Lasso Learn — Step by Step</h1>
+  <div id="step-counter">Step 1 of 10</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header">Feature Space</div>
+      <svg id="scatter" width="420" height="415"></svg>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Algorithm Is Doing</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="path-panel">
+    <div class="panel-header">Coefficient Path — β (slope) as λ increases</div>
+    <svg id="coef-path" viewBox="0 0 960 180" height="180"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── Dataset ─────────────────────────────────────────────────────────────────
+const DX = [1, 2, 3, 4, 5];
+const DY = [3.2, 5.1, 6.8, 9.0, 11.1];
+const MEAN_X = 3, MEAN_Y = 7.04;
+
+// Ridge: β(λ) = 19.7 / (10 + λ)  [exact closed-form for this centered dataset]
+// Lasso: β(λ) = max(1.97 - λ/2, 0)  [soft-threshold approximation]
+const LAMBDAS = [0, 1, 2, 5, 10, 20, 50, 100];
+const RIDGE_BETA = LAMBDAS.map(l => 19.7 / (10 + l));
+const LASSO_BETA = LAMBDAS.map(l => Math.max(1.97 - l * 0.493, 0));
+
+// ─── Plot coordinate system ───────────────────────────────────────────────────
+const SP = { L:54, R:394, T:14, B:374 };
+SP.xS = (SP.R - SP.L) / 6;
+SP.yS = (SP.B - SP.T) / 14;
+function toSVG(x, y) { return { x: SP.L + x * SP.xS, y: SP.B - y * SP.yS }; }
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+const STEPS = [
+  {
+    title: 'Step 1 — The Problem: Ordinary Regression Can Overfit',
+    lambda: null, showOLS: true, showRidge: false, showLasso: false,
+    body: `<p>Ordinary least squares (OLS) finds the line with the lowest MSE on the training data. With a small dataset or many features, that line can become <em>too specific</em> — it fits the training noise instead of the true signal.</p>
+      <p>The symptoms:</p>
+      <ul>
+        <li><strong>Large coefficients</strong> — the model relies heavily on individual features</li>
+        <li><strong>High variance</strong> — small changes in training data produce wildly different models</li>
+        <li><strong>Poor test performance</strong> — the model doesn't generalise</li>
+      </ul>
+      <p>The OLS line here (green) fits these 5 points well. In this toy example it's fine — but with 50 features and 30 samples, OLS would produce unreliable, often enormous coefficients.</p>
+      <div class="callout">Regularization is the remedy: add a <em>penalty</em> to the loss function that discourages large coefficients. Ridge and Lasso apply different penalties with different effects.</div>`
+  },
+  {
+    title: 'Step 2 — Ridge: Add an L2 Penalty',
+    lambda: null, showOLS: true, showRidge: false, showLasso: false,
+    body: `<p>Ridge regression (also called <strong>L2 regularization</strong> or Tikhonov regularization) adds the <em>sum of squared coefficients</em> to the loss:</p>
+      <div class="math-block">
+        Loss<sub>Ridge</sub> = MSE + λ · Σ βⱼ²<br><br>
+        = (1/n) Σ (yᵢ − ŷᵢ)² + λ (β₁² + β₂² + ···)
+      </div>
+      <p>The parameter <strong>λ ≥ 0</strong> controls the trade-off:</p>
+      <ul>
+        <li>λ = 0: pure OLS, no penalty</li>
+        <li>λ → ∞: coefficients all → 0 (model predicts the mean)</li>
+        <li>λ in between: coefficients are <em>shrunk</em> toward 0</li>
+      </ul>
+      <div class="callout">The intercept is usually <em>not</em> penalized — we only regularise the feature weights, not the baseline prediction level.</div>`
+  },
+  {
+    title: 'Step 3 — Ridge Solution: Closed Form',
+    lambda: 0, showOLS: false, showRidge: true, showLasso: false,
+    body: `<p>Unlike some regularized models, Ridge has an exact closed-form solution (like OLS):</p>
+      <div class="math-block">
+        β̂<sub>Ridge</sub> = (XᵀX + λI)⁻¹ Xᵀy
+      </div>
+      <p>Compare to OLS: β̂<sub>OLS</sub> = (XᵀX)⁻¹ Xᵀy</p>
+      <p>Ridge adds λ to the diagonal of XᵀX before inverting. This is called <em>shrinkage</em> — the solution is pulled toward zero.</p>
+      <p>For this single-feature dataset (centered), XᵀX = 10, Xᵀy = 19.7, so:</p>
+      <div class="math-block">
+        β<sub>Ridge</sub>(λ) = 19.7 / (10 + λ)<br><br>
+        λ = 0: β = <span class="good">1.970</span> (OLS)<br>
+        λ = 1: β = <span class="good">1.791</span><br>
+        λ = 10: β = <span class="good">0.985</span><br>
+        λ = 100: β = <span class="good">0.179</span>
+      </div>`
+  },
+  {
+    title: 'Step 4 — Ridge at λ = 5: Moderate Shrinkage',
+    lambda: 5, showOLS: true, showRidge: true, showLasso: false,
+    body: `<p>With λ = 5, Ridge pulls the slope from 1.97 down to 1.31:</p>
+      <div class="math-block">
+        β<sub>Ridge</sub>(5) = 19.7 / (10 + 5) = <span class="good">1.313</span><br>
+        Intercept = 7.04 − 3 × 1.313 = <span class="good">3.10</span>
+      </div>
+      <p>The orange line (Ridge) is flatter than the green OLS line. It fits the data a little worse in-sample, but is less sensitive to individual data points — better generalisation.</p>
+      <div class="callout">Notice the coefficient shrank by 33% (from 1.97 to 1.31). The coefficient path panel below shows how Ridge shrinks <em>continuously</em> — it never reaches exactly zero, no matter how large λ gets.</div>`
+  },
+  {
+    title: 'Step 5 — Ridge at λ = 50: Heavy Shrinkage',
+    lambda: 50, showOLS: true, showRidge: true, showLasso: false,
+    body: `<p>With λ = 50, the slope shrinks to 0.328 — the line is nearly flat:</p>
+      <div class="math-block">
+        β<sub>Ridge</sub>(50) = 19.7 / (10 + 50) = <span class="good">0.328</span><br>
+        Intercept = 7.04 − 3 × 0.328 = <span class="good">6.06</span>
+      </div>
+      <p>At extreme λ, the prediction approaches the training mean (~7.04). The model has been over-regularised — high bias, low variance.</p>
+      <p>Key insight about Ridge:</p>
+      <ul>
+        <li>Coefficients <strong>approach zero</strong> but <em>never equal zero</em></li>
+        <li>All features stay in the model (no feature selection)</li>
+        <li>Useful when many features have small, real effects</li>
+      </ul>
+      <div class="callout">Ridge is especially good when features are correlated (multicollinearity). The L2 penalty distributes weight across correlated features rather than arbitrarily picking one.</div>`
+  },
+  {
+    title: 'Step 6 — Lasso: Add an L1 Penalty',
+    lambda: null, showOLS: true, showRidge: false, showLasso: false,
+    body: `<p>Lasso (Least Absolute Shrinkage and Selection Operator) uses the <em>sum of absolute values</em> of coefficients instead of squared values:</p>
+      <div class="math-block">
+        Loss<sub>Lasso</sub> = MSE + λ · Σ |βⱼ|<br><br>
+        = (1/n) Σ (yᵢ − ŷᵢ)² + λ (|β₁| + |β₂| + ···)
+      </div>
+      <p>The L1 penalty has a fundamentally different geometry:</p>
+      <ul>
+        <li>Ridge's L2 ball is <em>round</em> — gradients always point away from zero</li>
+        <li>Lasso's L1 ball has <em>corners at the axes</em> — solutions are attracted to the corners where some coefficients are exactly zero</li>
+      </ul>
+      <div class="callout">This corner-attraction is why Lasso produces <strong>sparse solutions</strong>: it performs automatic feature selection by zeroing out unimportant coefficients entirely.</div>`
+  },
+  {
+    title: 'Step 7 — Lasso at λ = 1: Starting to Shrink',
+    lambda: 1, showOLS: true, showRidge: false, showLasso: true,
+    body: `<p>For this single-predictor problem, the soft-threshold Lasso solution is:</p>
+      <div class="math-block">
+        β<sub>Lasso</sub>(λ) = sign(β̂<sub>OLS</sub>) · max(|β̂<sub>OLS</sub>| − λ/2, 0)<br><br>
+        β<sub>Lasso</sub>(1) ≈ max(1.97 − 0.49, 0) = <span class="good">1.48</span>
+      </div>
+      <p>The slope has shrunk more aggressively than Ridge at the same λ (Ridge gives 1.79, Lasso gives 1.48 here).</p>
+      <div class="callout">With only one feature, Lasso and Ridge behave similarly — the key difference appears with multiple features, where Lasso can drive some coefficients to exactly zero while Ridge cannot.</div>`
+  },
+  {
+    title: 'Step 8 — Lasso at λ = 3: Approaching Zero',
+    lambda: 3, showOLS: true, showRidge: false, showLasso: true,
+    body: `<p>At λ = 3, the Lasso coefficient is nearly zero:</p>
+      <div class="math-block">
+        β<sub>Lasso</sub>(3) ≈ max(1.97 − 1.48, 0) = <span class="good">0.49</span>
+      </div>
+      <p>The line is almost flat. Watch the coefficient path below — Lasso's dashed line is about to hit zero. Compare Ridge (solid green) at the same λ: still 1.52, nowhere near zero.</p>
+      <p>This is the essential difference:</p>
+      <ul>
+        <li><strong>Ridge</strong>: β → 0 asymptotically, never exactly zero</li>
+        <li><strong>Lasso</strong>: β = 0 exactly once λ passes a threshold</li>
+      </ul>
+      <div class="callout">In high dimensions (e.g. 1000 genomic features, 10 truly relevant genes), Lasso selects only those 10 relevant features and zeroes the rest — producing an interpretable model.</div>`
+  },
+  {
+    title: 'Step 9 — Lasso at λ = 5: Coefficient Reaches Zero',
+    lambda: 5, showOLS: true, showRidge: true, showLasso: true,
+    body: `<p>At λ = 5, Lasso has zeroed out the coefficient entirely:</p>
+      <div class="math-block">
+        β<sub>Lasso</sub>(5) = max(1.97 − 2.47, 0) = <span class="good">0</span>  (feature eliminated)
+      </div>
+      <p>The Lasso model now predicts the training mean (7.04) for all x. Ridge at the same λ still has β = 1.31 — it still uses the feature, just weakly.</p>
+      <p>This is the "selection" in "Shrinkage and Selection": Lasso performs model selection automatically by zeroing unnecessary coefficients.</p>
+      <div class="callout">With multiple features at different scales, Lasso zeros out the <em>weakest contributors first</em> as λ increases — the coefficient path reveals the feature importance ranking implicitly.</div>`
+  },
+  {
+    title: 'Step 10 — Choosing λ: Cross-Validation',
+    lambda: null, showOLS: false, showRidge: false, showLasso: false,
+    body: `<p>λ is a hyperparameter — it can't be learned from the training loss alone (higher λ always reduces training loss). We choose it by <strong>k-fold cross-validation</strong>:</p>
+      <ol>
+        <li>Split data into k folds</li>
+        <li>For each candidate λ: train on k−1 folds, evaluate on the held-out fold</li>
+        <li>Average the k validation errors → <em>CV error</em> for that λ</li>
+        <li>Pick the λ with the lowest CV error (or the largest λ within one standard error — the "1-SE rule" for more regularization)</li>
+      </ol>
+      <div class="math-block">
+        Typical search: λ ∈ {10⁻⁴, 10⁻³, …, 10³, 10⁴}  (log scale)
+      </div>
+      <p><strong>Ridge or Lasso?</strong></p>
+      <ul>
+        <li>Use <strong>Ridge</strong> when you believe most features contribute (dense signal)</li>
+        <li>Use <strong>Lasso</strong> when you believe few features matter (sparse signal) or want interpretability</li>
+        <li>Use <strong>ElasticNet</strong> (mix of both penalties) for the middle ground</li>
+      </ul>
+      <div class="callout">In scikit-learn: <code>Ridge(alpha=λ)</code>, <code>Lasso(alpha=λ)</code>, <code>RidgeCV()</code> / <code>LassoCV()</code> for automatic cross-validation.</div>`
+  },
+];
+
+// ─── Scatter rendering ────────────────────────────────────────────────────────
+function lineY(x, beta) { return beta * (x - MEAN_X) + MEAN_Y; }
+
+function renderScatter(step) {
+  let s = '';
+  s += `<rect width="420" height="415" fill="#0a1c14"/>`;
+  for (let v = 0; v <= 6; v++) {
+    const sx = SP.L + v * SP.xS;
+    s += `<line x1="${sx}" y1="${SP.T}" x2="${sx}" y2="${SP.B}" stroke="#182818" stroke-width="1"/>`;
+  }
+  for (let v = 0; v <= 14; v += 2) {
+    const sy = SP.B - v * SP.yS;
+    s += `<line x1="${SP.L}" y1="${sy}" x2="${SP.R}" y2="${sy}" stroke="#182818" stroke-width="1"/>`;
+  }
+
+  // OLS line
+  if (step.showOLS) {
+    const beta_ols = 1.97;
+    const p0 = toSVG(0, lineY(0, beta_ols)), p1 = toSVG(6, lineY(6, beta_ols));
+    s += `<line x1="${p0.x}" y1="${p0.y}" x2="${p1.x}" y2="${p1.y}" stroke="#2a7a50" stroke-width="2.2" stroke-dasharray="none" opacity="0.7"/>`;
+    s += `<text x="${p1.x-5}" y="${p1.y-8}" font-size="10" fill="#2a7a50" font-family="sans-serif">OLS</text>`;
+  }
+  // Ridge line
+  if (step.showRidge && step.lambda !== null) {
+    const beta_r = 19.7 / (10 + step.lambda);
+    const p0 = toSVG(0, lineY(0, beta_r)), p1 = toSVG(6, lineY(6, beta_r));
+    s += `<line x1="${p0.x}" y1="${p0.y}" x2="${p1.x}" y2="${p1.y}" stroke="#4aaa7a" stroke-width="2.5"/>`;
+    s += `<text x="${p1.x-45}" y="${p1.y-8}" font-size="10" fill="#4aaa7a" font-family="sans-serif">Ridge λ=${step.lambda}</text>`;
+  }
+  // Lasso line
+  if (step.showLasso && step.lambda !== null) {
+    const beta_l = Math.max(1.97 - step.lambda * 0.493, 0);
+    const p0 = toSVG(0, lineY(0, beta_l)), p1 = toSVG(6, lineY(6, beta_l));
+    s += `<line x1="${p0.x}" y1="${p0.y}" x2="${p1.x}" y2="${p1.y}" stroke="#e07030" stroke-width="2.5" stroke-dasharray="8,4"/>`;
+    s += `<text x="${p1.x-50}" y="${p1.y+14}" font-size="10" fill="#e07030" font-family="sans-serif">Lasso λ=${step.lambda}</text>`;
+  }
+
+  // Axes
+  s += `<line x1="${SP.L}" y1="${SP.T}" x2="${SP.L}" y2="${SP.B}" stroke="#286040" stroke-width="2"/>`;
+  s += `<line x1="${SP.L}" y1="${SP.B}" x2="${SP.R}" y2="${SP.B}" stroke="#286040" stroke-width="2"/>`;
+  for (let v = 0; v <= 6; v++) {
+    s += `<text x="${SP.L + v*SP.xS}" y="${SP.B+16}" text-anchor="middle" font-size="11" fill="#4a8868" font-family="sans-serif">${v}</text>`;
+  }
+  for (let v = 0; v <= 14; v += 2) {
+    s += `<text x="${SP.L-6}" y="${SP.B - v*SP.yS + 4}" text-anchor="end" font-size="11" fill="#4a8868" font-family="sans-serif">${v}</text>`;
+  }
+  const midX = (SP.L+SP.R)/2, midY = (SP.T+SP.B)/2;
+  s += `<text x="${midX}" y="410" text-anchor="middle" font-size="13" fill="#68a888" font-weight="700" font-family="sans-serif">x</text>`;
+  s += `<text x="12" y="${midY}" text-anchor="middle" font-size="13" fill="#68a888" font-weight="700" font-family="sans-serif" transform="rotate(-90,12,${midY})">y</text>`;
+
+  // Data points
+  DX.forEach((x, i) => {
+    const {x: sx, y: sy} = toSVG(x, DY[i]);
+    s += `<circle cx="${sx}" cy="${sy}" r="8" fill="#2a5c45" stroke="white" stroke-width="2"/>`;
+    s += `<text x="${sx}" y="${sy+4}" text-anchor="middle" font-size="9" fill="white" font-weight="700" font-family="sans-serif">${DY[i]}</text>`;
+  });
+
+  return s;
+}
+
+// ─── Coefficient path rendering ───────────────────────────────────────────────
+const PC = { L:70, R:900, T:18, B:150 };
+
+function renderPath(currentLambda) {
+  let s = `<rect width="960" height="180" fill="#0a1c14"/>`;
+
+  const maxL = 100;
+  const xS = (PC.R - PC.L) / maxL;
+  const maxBeta = 2.1;
+  const yS = (PC.B - PC.T) / maxBeta;
+
+  // Grid
+  [0, 0.5, 1.0, 1.5, 2.0].forEach(bv => {
+    const sy = PC.B - bv * yS;
+    s += `<line x1="${PC.L}" y1="${sy}" x2="${PC.R}" y2="${sy}" stroke="#182818" stroke-width="1"/>`;
+    s += `<text x="${PC.L-5}" y="${sy+4}" text-anchor="end" font-size="10" fill="#4a8868" font-family="sans-serif">${bv.toFixed(1)}</text>`;
+  });
+
+  // Ridge path
+  let ridgePath = '';
+  for (let i = 0; i <= 100; i++) {
+    const b = 19.7 / (10 + i);
+    const sx = PC.L + i * xS;
+    const sy = PC.B - b * yS;
+    ridgePath += (i === 0 ? `M${sx},${sy}` : ` L${sx},${sy}`);
+  }
+  s += `<path d="${ridgePath}" fill="none" stroke="#4aaa7a" stroke-width="2.5"/>`;
+  s += `<text x="${PC.R + 6}" y="${PC.B - (19.7/110)*yS + 4}" font-size="10" fill="#4aaa7a" font-family="sans-serif">Ridge</text>`;
+
+  // Lasso path
+  let lassoPath = '';
+  const lassoThreshold = 1.97 / 0.493;
+  for (let i = 0; i <= 100; i++) {
+    const b = Math.max(1.97 - i * 0.493, 0);
+    const sx = PC.L + i * xS;
+    const sy = PC.B - b * yS;
+    lassoPath += (i === 0 ? `M${sx},${sy}` : ` L${sx},${sy}`);
+  }
+  s += `<path d="${lassoPath}" fill="none" stroke="#e07030" stroke-width="2.5" stroke-dasharray="8,4"/>`;
+  s += `<text x="${PC.L + lassoThreshold * xS + 4}" y="${PC.B - 8}" font-size="10" fill="#e07030" font-family="sans-serif">Lasso (hits 0 at λ≈4)</text>`;
+
+  // Current λ marker
+  if (currentLambda !== null) {
+    const sx = PC.L + currentLambda * xS;
+    s += `<line x1="${sx}" y1="${PC.T}" x2="${sx}" y2="${PC.B}" stroke="#a0c8b0" stroke-width="1.5" stroke-dasharray="5,3"/>`;
+    const ridgeBeta = 19.7 / (10 + currentLambda);
+    const sy = PC.B - ridgeBeta * yS;
+    s += `<circle cx="${sx}" cy="${sy}" r="5" fill="#4aaa7a" stroke="white" stroke-width="1.5"/>`;
+    const lassoBeta = Math.max(1.97 - currentLambda * 0.493, 0);
+    const lsy = PC.B - lassoBeta * yS;
+    s += `<circle cx="${sx}" cy="${lsy}" r="5" fill="#e07030" stroke="white" stroke-width="1.5"/>`;
+    s += `<text x="${sx+6}" y="${PC.T+14}" font-size="10" fill="#a0c8b0" font-weight="700" font-family="sans-serif">λ=${currentLambda}</text>`;
+  }
+
+  // Axes
+  s += `<line x1="${PC.L}" y1="${PC.T}" x2="${PC.L}" y2="${PC.B}" stroke="#286040" stroke-width="1.5"/>`;
+  s += `<line x1="${PC.L}" y1="${PC.B}" x2="${PC.R}" y2="${PC.B}" stroke="#286040" stroke-width="1.5"/>`;
+  [0, 10, 20, 30, 50, 75, 100].forEach(v => {
+    s += `<text x="${PC.L + v*xS}" y="${PC.B+14}" text-anchor="middle" font-size="10" fill="#4a8868" font-family="sans-serif">${v}</text>`;
+  });
+  s += `<text x="${(PC.L+PC.R)/2}" y="175" text-anchor="middle" font-size="11" fill="#3a7058" font-family="sans-serif">λ (regularization strength)</text>`;
+  s += `<text x="11" y="${(PC.T+PC.B)/2}" text-anchor="middle" font-size="11" fill="#3a7058" font-family="sans-serif" transform="rotate(-90,11,${(PC.T+PC.B)/2})">β</text>`;
+
+  return s;
+}
+
+// ─── State and navigation ─────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  const step = STEPS[currentStep];
+  document.getElementById('scatter').innerHTML = renderScatter(step);
+  document.getElementById('coef-path').innerHTML = renderPath(step.lambda);
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body;
+  document.getElementById('step-counter').textContent = `Step ${currentStep+1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>

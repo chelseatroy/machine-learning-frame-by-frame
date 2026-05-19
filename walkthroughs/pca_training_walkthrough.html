@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How PCA Learns — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#f5faf7; color:#1a2e20; }
+header { background:linear-gradient(135deg,#2a5c45,#1a3d2e); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#daeee4; border-bottom:1px solid #9acfb5; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#2a5c45; }
+#plot-panel { flex:0 0 420px; }
+#plot-panel svg { display:block; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#1e6e40; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#2a4a35; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+.math-block { background:#e8f6ee; border-left:3px solid #2a5c45; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; line-height:1.85; border-radius:0 6px 6px 0; color:#1e6040; }
+.good { color:#1a7840; font-weight:700; }
+.callout { background:#d4eee0; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#2a5c45; line-height:1.6; }
+#scree-panel { margin-bottom:20px; }
+#scree-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#f5faf7; border-top:1px solid #c8e0d0; z-index:100; }
+.nav-bar button { background:#2a5c45; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#1e4433; transform:translateY(-1px); }
+.nav-bar button:disabled { background:#a8d8b8; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#b8d8c8; transition:background 0.2s; }
+.dot.active { background:#2a5c45; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>How PCA Learns — Step by Step</h1>
+  <div id="step-counter">Step 1 of 10</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header">Feature Space (x₁ vs x₂)</div>
+      <svg id="scatter" width="420" height="415"></svg>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Algorithm Is Doing</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="scree-panel">
+    <div class="panel-header">Explained Variance by Component (Scree Plot)</div>
+    <svg id="scree" viewBox="0 0 960 180" height="180"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── Dataset ─────────────────────────────────────────────────────────────────
+// 8 correlated 2D points
+const POINTS = [
+  {x1:1, x2:2}, {x1:2, x2:4}, {x1:3, x2:5}, {x1:4, x2:8},
+  {x1:5, x2:9}, {x1:6, x2:11}, {x1:3, x2:3}, {x1:5, x2:6}
+];
+const N = POINTS.length;
+const MEAN_X1 = POINTS.reduce((s,p)=>s+p.x1,0)/N;  // 3.625
+const MEAN_X2 = POINTS.reduce((s,p)=>s+p.x2,0)/N;  // 6.0
+
+// Centered points
+const CENTERED = POINTS.map(p => ({ x1: p.x1 - MEAN_X1, x2: p.x2 - MEAN_X2 }));
+
+// Covariance matrix (computed):  [[2.484, 4.125], [4.125, 8.5]]
+// Eigenvalues: λ1=10.595 (PC1), λ2=0.389 (PC2)
+// PC1 direction (normalized): (0.453, 0.892)
+// PC2 direction (normalized): (-0.892, 0.453)
+const PC1 = {x1: 0.453, x2: 0.892};
+const PC2 = {x1: -0.892, x2: 0.453};
+const EIG1 = 10.595, EIG2 = 0.389;
+const TOTAL_VAR = EIG1 + EIG2;
+
+// Projections onto PC1 (scalar)
+const PROJ1 = CENTERED.map(p => p.x1 * PC1.x1 + p.x2 * PC1.x2);
+
+// ─── Plot coordinate system ───────────────────────────────────────────────────
+const SP = { L:50, R:390, T:14, B:374 };
+const xRng = [0, 8], yRng = [0, 13];
+SP.xS = (SP.R - SP.L) / (xRng[1] - xRng[0]);
+SP.yS = (SP.B - SP.T) / (yRng[1] - yRng[0]);
+function toSVG(x1, x2) { return { x: SP.L + x1*SP.xS, y: SP.B - x2*SP.yS }; }
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+const STEPS = [
+  {
+    title: 'Step 1 — High-Dimensional Data Has Redundancy',
+    show: 'data',
+    body: `<p>We have 8 data points with two features, x₁ and x₂. Look at the plot — they don't spread independently across both dimensions. They cluster along a diagonal line.</p>
+      <p>This is <strong>correlation</strong>: when x₁ is large, x₂ tends to be large too. The two features share information — there is redundancy.</p>
+      <ul>
+        <li>2 features × 8 points = 16 numbers to store</li>
+        <li>But the effective "complexity" of this data is closer to 1 dimension</li>
+      </ul>
+      <div class="callout">Principal Component Analysis (PCA) finds the directions of maximum variance in the data — the axes along which the data actually varies — and lets us represent data in fewer dimensions without losing much information.</div>`
+  },
+  {
+    title: 'Step 2 — Center the Data',
+    show: 'centered',
+    body: `<p>PCA's first step is centering: subtract the mean of each feature so the data cloud is centered at the origin.</p>
+      <div class="math-block">
+        Mean x₁ = (1+2+3+4+5+6+3+5)/8 = <span class="good">3.625</span><br>
+        Mean x₂ = (2+4+5+8+9+11+3+6)/8 = <span class="good">6.0</span><br><br>
+        x₁_centered = x₁ − 3.625<br>
+        x₂_centered = x₂ − 6.0
+      </div>
+      <p>The plot now shows the centered points — same shape, shifted so the mean is at (0, 0).</p>
+      <p>Centering ensures that PCA finds directions of <em>variance</em> around the mean, not directions pointing away from the origin (which would be arbitrary).</p>
+      <div class="callout">If features have very different scales (e.g. income in dollars vs age in years), you should also standardize (divide by standard deviation) before PCA. Otherwise, large-scale features dominate the variance.</div>`
+  },
+  {
+    title: 'Step 3 — The Covariance Matrix',
+    show: 'centered',
+    body: `<p>We compute the <strong>covariance matrix</strong> Σ — a compact summary of how each pair of features varies together:</p>
+      <div class="math-block">
+        Σ = (1/n) Xᵀ X   [where X is the centered data matrix]<br><br>
+        Σ = [[Var(x₁),      Cov(x₁,x₂)],<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[Cov(x₁,x₂), Var(x₂)   ]]<br><br>
+        Σ ≈ [[2.48,  4.13],<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[4.13,  8.50]]
+      </div>
+      <p>The off-diagonal entry Cov(x₁,x₂) = 4.13 is large and positive — confirming strong positive correlation between x₁ and x₂.</p>
+      <div class="callout">A diagonal covariance matrix would mean uncorrelated features — PCA would find nothing to do. The larger the off-diagonal entries, the more redundancy PCA can eliminate.</div>`
+  },
+  {
+    title: 'Step 4 — Eigenvectors of the Covariance Matrix',
+    show: 'centered',
+    body: `<p>PCA solves the eigendecomposition of Σ:</p>
+      <div class="math-block">
+        Σ v = λ v<br><br>
+        Eigenvalue λ₁ = 10.595 → Eigenvector v₁ = (0.453, 0.892)<br>
+        Eigenvalue λ₂ = 0.389  → Eigenvector v₂ = (−0.892, 0.453)
+      </div>
+      <p>Each eigenvector defines a <strong>direction</strong> in feature space. Each eigenvalue tells us how much variance exists along that direction.</p>
+      <ul>
+        <li>λ₁ = 10.595 means PC1 captures a lot of variance</li>
+        <li>λ₂ = 0.389 means PC2 captures very little</li>
+        <li>The two eigenvectors are <em>perpendicular</em> (orthogonal) — a key property of PCA</li>
+      </ul>
+      <div class="callout">Eigenvectors always come in perpendicular pairs for symmetric matrices like Σ. This means the principal components form a new coordinate system that's a rotation of the original axes.</div>`
+  },
+  {
+    title: 'Step 5 — PC1: Direction of Maximum Variance',
+    show: 'pc1',
+    body: `<p><strong>PC1</strong> (the first principal component) is the eigenvector with the largest eigenvalue — the direction along which the data spreads most.</p>
+      <div class="math-block">
+        PC1 direction: v₁ = (0.453, 0.892)<br><br>
+        This means: for every 1 unit along PC1,<br>
+        &nbsp; x₁ increases by 0.453<br>
+        &nbsp; x₂ increases by 0.892<br><br>
+        Variance explained: 10.595 / (10.595 + 0.389) = <span class="good">96.5%</span>
+      </div>
+      <p>The arrow on the plot shows PC1. It points diagonally (mostly upward-right) — exactly along the main elongation of the data cloud.</p>
+      <div class="callout">PC1 captures 96.5% of total variance. This means if we reduce the data to 1 dimension (just PC1 scores), we retain almost all the information that was in the original 2D data.</div>`
+  },
+  {
+    title: 'Step 6 — PC2: Perpendicular to PC1',
+    show: 'pc2',
+    body: `<p><strong>PC2</strong> is the eigenvector with the second largest eigenvalue. It is <em>perpendicular</em> to PC1:</p>
+      <div class="math-block">
+        PC2 direction: v₂ = (−0.892, 0.453)<br><br>
+        Variance explained: 0.389 / 10.984 = <span class="good">3.5%</span>
+      </div>
+      <p>PC2 captures the remaining 3.5% of variance — the small perpendicular spread in the data, mostly just noise.</p>
+      <p>Together, PC1 and PC2 form a new coordinate system. Any point in the original (x₁, x₂) space can be expressed as a combination of PC1 and PC2 scores.</p>
+      <div class="callout">In 2D there are only 2 principal components. In 50D data, PCA might find that the first 3 PCs capture 95% of the variance — allowing you to work in 3D instead of 50D.</div>`
+  },
+  {
+    title: 'Step 7 — Project Data onto PC1',
+    show: 'proj',
+    body: `<p>To reduce from 2D to 1D, we <strong>project</strong> each point onto PC1. The projection score is the dot product with the PC1 vector:</p>
+      <div class="math-block">
+        score₁ᵢ = x₁_c · 0.453 + x₂_c · 0.892
+      </div>
+      <p>Projection scores (PC1 coordinates):</p>
+      <div class="math-block">
+        Point (1,2): score = −2.625·0.453 + (−4)·0.892 = −4.74<br>
+        Point (4,8): score = 0.375·0.453 + 2·0.892 = 1.95<br>
+        Point (6,11): score = 2.375·0.453 + 5·0.892 = 5.54
+      </div>
+      <p>Each point now has a single number (its PC1 score) instead of two. The colored projections on the plot show where each point "lands" on the PC1 axis.</p>
+      <div class="callout">The perpendicular distance from each point to the PC1 line is the <em>reconstruction error</em> — the information lost by dropping PC2. Here these distances are tiny, confirming 96.5% of variance is retained.</div>`
+  },
+  {
+    title: 'Step 8 — Explained Variance: The Scree Plot',
+    show: 'pc2',
+    body: `<p>The <strong>scree plot</strong> (bottom panel) shows how much variance each PC captures. The eigenvalue equals the variance along that component:</p>
+      <div class="math-block">
+        PC1: λ₁ = 10.595 → <span class="good">96.5%</span> of total variance<br>
+        PC2: λ₂ = 0.389  → <span class="good"> 3.5%</span> of total variance<br>
+        Total:              100%
+      </div>
+      <p>In practice, look for the "elbow" in the scree plot — the point where adding more PCs gives diminishing returns. Here the elbow is clearly after PC1.</p>
+      <p>Common thresholds: keep PCs until you've explained 90–95% of variance.</p>
+      <div class="callout">With 50 features, you might find 3 PCs explain 95% of variance. You've reduced 50 dimensions to 3, speeding up downstream models and enabling 3D visualisation.</div>`
+  },
+  {
+    title: 'Step 9 — Reconstruction from PC1 Scores',
+    show: 'reconstruct',
+    body: `<p>We can go back from PC1 scores to approximate (x₁, x₂) coordinates — this is <strong>reconstruction</strong>:</p>
+      <div class="math-block">
+        x̃ = score₁ · v₁ + mean<br><br>
+        For point originally (1, 2):<br>
+        score = −4.74<br>
+        x̃₁ = −4.74 · 0.453 + 3.625 = <span class="good">1.47</span>  (true: 1)<br>
+        x̃₂ = −4.74 · 0.892 + 6.0 &nbsp; = <span class="good">1.77</span>  (true: 2)
+      </div>
+      <p>The reconstructed points (orange triangles) are close to but not identical to the originals. The small difference is the 3.5% of variance we discarded by dropping PC2.</p>
+      <div class="callout">PCA reconstruction is the basis of lossy compression, image compression (eigenfaces), and anomaly detection: a point that reconstructs poorly (large error) was "unusual" — not explained by the major variance directions.</div>`
+  },
+  {
+    title: 'Step 10 — When to Use PCA',
+    show: 'pc2',
+    body: `<p>PCA is useful in four situations:</p>
+      <ol>
+        <li><strong>Dimensionality reduction</strong>: too many features for a downstream model to train efficiently</li>
+        <li><strong>Multicollinearity removal</strong>: correlated features break some models (Ridge is an alternative)</li>
+        <li><strong>Visualisation</strong>: project high-D data to 2D or 3D for exploration</li>
+        <li><strong>Noise filtering</strong>: drop the low-variance PCs (which often capture noise, not signal)</li>
+      </ol>
+      <p><strong>Caveats:</strong></p>
+      <ul>
+        <li>PCA components are linear combinations — they're harder to interpret than the original features</li>
+        <li>PCA finds directions of max variance, not directions most predictive of y — consider PLS if prediction matters</li>
+        <li>Always center (and usually standardize) before PCA</li>
+      </ul>
+      <div class="callout">In sklearn: <code>PCA(n_components=k).fit_transform(X)</code>. Set <code>n_components='mle'</code> to let PCA choose k automatically using maximum likelihood.</div>`
+  },
+];
+
+// ─── Scatter rendering ────────────────────────────────────────────────────────
+function renderScatter(mode) {
+  let s = `<rect width="420" height="415" fill="#0a1c14"/>`;
+  for (let v = 0; v <= 8; v++) {
+    const sx = SP.L + v * SP.xS;
+    s += `<line x1="${sx}" y1="${SP.T}" x2="${sx}" y2="${SP.B}" stroke="#182818" stroke-width="1"/>`;
+  }
+  for (let v = 0; v <= 13; v += 2) {
+    const sy = SP.B - v * SP.yS;
+    s += `<line x1="${SP.L}" y1="${sy}" x2="${SP.R}" y2="${sy}" stroke="#182818" stroke-width="1"/>`;
+  }
+
+  // Determine which coordinate system to use
+  const useCentered = ['centered','pc1','pc2','proj','reconstruct'].includes(mode);
+  const pts = useCentered ? CENTERED : POINTS;
+  const offsetX = useCentered ? MEAN_X1 : 0;
+  const offsetY = useCentered ? MEAN_Y2 : 0;
+
+  // For centered display, shift origin to center of SVG
+  function pt(x1, x2) {
+    if (useCentered) return toSVG(x1 + 4, x2 + 6.5);
+    return toSVG(x1, x2);
+  }
+
+  // PC arrows
+  const scale = 3.5;
+  if (mode === 'pc1' || mode === 'pc2' || mode === 'proj' || mode === 'reconstruct') {
+    const orig = pt(0, 0);
+    const p1end = pt(PC1.x1*scale, PC1.x2*scale);
+    s += `<line x1="${orig.x}" y1="${orig.y}" x2="${p1end.x}" y2="${p1end.y}" stroke="#4aaa7a" stroke-width="2.5"/>`;
+    s += `<polygon points="${p1end.x},${p1end.y} ${p1end.x - 8*PC1.x1 + 5*PC1.x2},${p1end.y - 8*PC1.x2 - 5*PC1.x1} ${p1end.x - 8*PC1.x1 - 5*PC1.x2},${p1end.y - 8*PC1.x2 + 5*PC1.x1}" fill="#4aaa7a"/>`;
+    s += `<text x="${p1end.x+4}" y="${p1end.y-4}" font-size="11" fill="#4aaa7a" font-weight="700" font-family="sans-serif">PC1</text>`;
+  }
+  if (mode === 'pc2' || mode === 'reconstruct') {
+    const orig = pt(0, 0);
+    const p2end = pt(PC2.x1*scale*0.4, PC2.x2*scale*0.4);
+    s += `<line x1="${orig.x}" y1="${orig.y}" x2="${p2end.x}" y2="${p2end.y}" stroke="#e07030" stroke-width="2"/>`;
+    s += `<text x="${p2end.x-28}" y="${p2end.y-4}" font-size="11" fill="#e07030" font-weight="700" font-family="sans-serif">PC2</text>`;
+  }
+
+  // PC1 axis line (full span) for projection
+  if (mode === 'proj' || mode === 'reconstruct') {
+    const pA = pt(PC1.x1 * -5, PC1.x2 * -5), pB = pt(PC1.x1 * 5.5, PC1.x2 * 5.5);
+    s += `<line x1="${pA.x}" y1="${pA.y}" x2="${pB.x}" y2="${pB.y}" stroke="#2a6040" stroke-width="1.5" stroke-dasharray="none" opacity="0.5"/>`;
+    // Projections
+    CENTERED.forEach((p, i) => {
+      const sc = p.x1 * PC1.x1 + p.x2 * PC1.x2;
+      const projPt = pt(PC1.x1 * sc, PC1.x2 * sc);
+      const origPt = pt(p.x1, p.x2);
+      s += `<line x1="${origPt.x}" y1="${origPt.y}" x2="${projPt.x}" y2="${projPt.y}" stroke="#4a8868" stroke-width="1" stroke-dasharray="3,2" opacity="0.7"/>`;
+      s += `<circle cx="${projPt.x}" cy="${projPt.y}" r="4" fill="#4aaa7a" opacity="0.8"/>`;
+    });
+  }
+
+  // Reconstruction points
+  if (mode === 'reconstruct') {
+    CENTERED.forEach(p => {
+      const sc = p.x1 * PC1.x1 + p.x2 * PC1.x2;
+      const rx1 = sc * PC1.x1, rx2 = sc * PC1.x2;
+      const rpt = pt(rx1, rx2);
+      s += `<polygon points="${rpt.x},${rpt.y-7} ${rpt.x+7},${rpt.y+4} ${rpt.x-7},${rpt.y+4}" fill="#e07030" opacity="0.85"/>`;
+    });
+  }
+
+  // Data points
+  pts.forEach((p, i) => {
+    const svgPt = useCentered ? pt(p.x1, p.x2) : toSVG(p.x1, p.x2);
+    s += `<circle cx="${svgPt.x}" cy="${svgPt.y}" r="8" fill="#2a5c45" stroke="white" stroke-width="2"/>`;
+    s += `<text x="${svgPt.x}" y="${svgPt.y+4}" text-anchor="middle" font-size="8" fill="white" font-weight="700" font-family="sans-serif">${i+1}</text>`;
+  });
+
+  // Axes
+  if (useCentered) {
+    // Show centered axes at mean
+    const orig = pt(0, 0);
+    s += `<line x1="${SP.L}" y1="${orig.y}" x2="${SP.R}" y2="${orig.y}" stroke="#286040" stroke-width="1.5" stroke-dasharray="4,3"/>`;
+    s += `<line x1="${orig.x}" y1="${SP.T}" x2="${orig.x}" y2="${SP.B}" stroke="#286040" stroke-width="1.5" stroke-dasharray="4,3"/>`;
+    s += `<text x="${orig.x+4}" y="${SP.T+14}" font-size="10" fill="#4a8868" font-family="sans-serif">x₂_c axis</text>`;
+    s += `<text x="${SP.R-40}" y="${orig.y-4}" font-size="10" fill="#4a8868" font-family="sans-serif">x₁_c axis</text>`;
+  } else {
+    s += `<line x1="${SP.L}" y1="${SP.T}" x2="${SP.L}" y2="${SP.B}" stroke="#286040" stroke-width="2"/>`;
+    s += `<line x1="${SP.L}" y1="${SP.B}" x2="${SP.R}" y2="${SP.B}" stroke="#286040" stroke-width="2"/>`;
+    for (let v = 0; v <= 8; v += 2) {
+      s += `<text x="${SP.L+v*SP.xS}" y="${SP.B+16}" text-anchor="middle" font-size="11" fill="#4a8868" font-family="sans-serif">${v}</text>`;
+    }
+    for (let v = 0; v <= 12; v += 2) {
+      s += `<text x="${SP.L-6}" y="${SP.B-v*SP.yS+4}" text-anchor="end" font-size="11" fill="#4a8868" font-family="sans-serif">${v}</text>`;
+    }
+    const midX = (SP.L+SP.R)/2, midY = (SP.T+SP.B)/2;
+    s += `<text x="${midX}" y="410" text-anchor="middle" font-size="13" fill="#68a888" font-weight="700" font-family="sans-serif">x₁</text>`;
+    s += `<text x="12" y="${midY}" text-anchor="middle" font-size="13" fill="#68a888" font-weight="700" font-family="sans-serif" transform="rotate(-90,12,${midY})">x₂</text>`;
+  }
+
+  return s;
+}
+
+// Helper for centered coordinate
+const MEAN_Y2 = 6;
+
+// ─── Scree plot rendering ─────────────────────────────────────────────────────
+const SC = { L:80, R:560, T:20, B:150 };
+const EV = [EIG1, EIG2];
+const LABELS = ['PC1', 'PC2'];
+
+function renderScree(highlightStep) {
+  let s = `<rect width="960" height="180" fill="#0a1c14"/>`;
+  const maxEV = EIG1 * 1.1;
+  const barW = 80;
+  const gap = 120;
+  const yS = (SC.B - SC.T) / maxEV;
+
+  EV.forEach((ev, i) => {
+    const bx = SC.L + i * gap;
+    const bh = ev * yS;
+    const by = SC.B - bh;
+    const pct = (ev / TOTAL_VAR * 100).toFixed(1);
+    const col = i === 0 ? '#4aaa7a' : '#2a6040';
+    s += `<rect x="${bx}" y="${by}" width="${barW}" height="${bh}" fill="${col}" rx="4"/>`;
+    s += `<text x="${bx + barW/2}" y="${by - 6}" text-anchor="middle" font-size="12" fill="${col}" font-weight="700" font-family="sans-serif">${pct}%</text>`;
+    s += `<text x="${bx + barW/2}" y="${SC.B+16}" text-anchor="middle" font-size="12" fill="#4a8868" font-family="sans-serif">${LABELS[i]}</text>`;
+  });
+
+  // Cumulative line
+  const cum = [EIG1/TOTAL_VAR, 1.0];
+  const cumPath = cum.map((c, i) => {
+    const cx = SC.L + i * gap + barW/2;
+    const cy = SC.B - c * (SC.B - SC.T);
+    return `${i===0?'M':'L'}${cx},${cy}`;
+  }).join(' ');
+  s += `<path d="${cumPath}" fill="none" stroke="#e07030" stroke-width="2" stroke-dasharray="6,3"/>`;
+  cum.forEach((c, i) => {
+    const cx = SC.L + i * gap + barW/2;
+    const cy = SC.B - c * (SC.B - SC.T);
+    s += `<circle cx="${cx}" cy="${cy}" r="5" fill="#e07030" stroke="white" stroke-width="1.5"/>`;
+    s += `<text x="${cx+8}" y="${cy-4}" font-size="10" fill="#e07030" font-family="sans-serif">${(c*100).toFixed(1)}% cum.</text>`;
+  });
+
+  // Legend
+  s += `<rect x="640" y="25" width="12" height="12" fill="#4aaa7a" rx="2"/>`;
+  s += `<text x="658" y="35" font-size="11" fill="#4a8868" font-family="sans-serif">Explained variance (eigenvalue)</text>`;
+  s += `<line x1="640" y1="56" x2="652" y2="56" stroke="#e07030" stroke-width="2" stroke-dasharray="6,3"/>`;
+  s += `<text x="658" y="60" font-size="11" fill="#4a8868" font-family="sans-serif">Cumulative explained variance</text>`;
+
+  // Axes
+  s += `<line x1="${SC.L}" y1="${SC.T}" x2="${SC.L}" y2="${SC.B}" stroke="#286040" stroke-width="1.5"/>`;
+  s += `<line x1="${SC.L}" y1="${SC.B}" x2="${SC.R}" y2="${SC.B}" stroke="#286040" stroke-width="1.5"/>`;
+  [0, 0.25, 0.5, 0.75, 1.0].forEach(frac => {
+    const ev_val = frac * maxEV;
+    const sy = SC.B - ev_val * yS;
+    s += `<text x="${SC.L-5}" y="${sy+4}" text-anchor="end" font-size="10" fill="#4a8868" font-family="sans-serif">${(frac * 100 / 1.1).toFixed(0)}%</text>`;
+  });
+  s += `<text x="${(SC.L+SC.R)/2}" y="175" text-anchor="middle" font-size="11" fill="#3a7058" font-family="sans-serif">Principal Component</text>`;
+  s += `<text x="11" y="${(SC.T+SC.B)/2}" text-anchor="middle" font-size="11" fill="#3a7058" font-family="sans-serif" transform="rotate(-90,11,${(SC.T+SC.B)/2})">Explained Variance</text>`;
+
+  return s;
+}
+
+// ─── State and navigation ─────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  const step = STEPS[currentStep];
+  document.getElementById('scatter').innerHTML = renderScatter(step.show);
+  document.getElementById('scree').innerHTML = renderScree(currentStep);
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body;
+  document.getElementById('step-counter').textContent = `Step ${currentStep+1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>
