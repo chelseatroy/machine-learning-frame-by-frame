@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vectorization Choices — Text to Numbers</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f0f8f4; color: #1a2e22; }
+header { background: linear-gradient(135deg, #1a5c38, #0d3820); color: white; padding: 18px 36px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.3px; }
+#step-counter { background: rgba(255,255,255,0.18); padding: 5px 16px; border-radius: 20px; font-size: 0.88rem; font-weight: 600; }
+.content { max-width: 1120px; margin: 0 auto; padding: 20px 24px 80px; }
+.main-row { display: flex; gap: 20px; margin-bottom: 20px; }
+.panel { background: #ffffff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); overflow: hidden; }
+.panel-header { background: #d0eed8; border-bottom: 1px solid #90c8a0; padding: 10px 18px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #1a5c38; }
+#vis-panel { flex: 0 0 440px; }
+#explain-panel { flex: 1; display: flex; flex-direction: column; }
+#explain-content { padding: 18px 22px; flex: 1; }
+#step-title { font-size: 1.18rem; font-weight: 700; color: #1a5c38; margin-bottom: 13px; line-height: 1.3; }
+#step-body { font-size: 0.93rem; line-height: 1.8; color: #2a3e2a; }
+#step-body p { margin-bottom: 11px; }
+#step-body ul, #step-body ol { margin: 6px 0 11px 22px; }
+#step-body li { margin-bottom: 5px; }
+.math-block { background: #e0f0e8; border-left: 3px solid #2a9a5a; padding: 11px 15px; margin: 11px 0; font-family: 'Menlo', 'Courier New', monospace; font-size: 0.84rem; line-height: 1.85; border-radius: 0 6px 6px 0; color: #1a4a2a; }
+.good  { color: #1a7040; font-weight: 700; }
+.warn  { color: #a06010; font-weight: 700; }
+.bad   { color: #a01020; font-weight: 700; }
+.callout { background: #d8f0e0; border-radius: 8px; padding: 9px 14px; margin-top: 10px; font-size: 0.88rem; color: #1a4a2a; line-height: 1.6; }
+.nav-bar { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 20px; padding: 12px 0 16px; background: #f0f8f4; border-top: 1px solid #90c8a0; z-index: 100; }
+.nav-bar button { background: #1a5c38; color: white; border: none; padding: 11px 30px; font-size: 0.97rem; font-weight: 600; border-radius: 8px; cursor: pointer; transition: background 0.15s, transform 0.1s; }
+.nav-bar button:hover { background: #0d3820; transform: translateY(-1px); }
+.nav-bar button:disabled { background: #80b890; cursor: default; transform: none; }
+.dots { display: flex; gap: 7px; align-items: center; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #a0c8a8; transition: background 0.2s; }
+.dot.active { background: #1a5c38; transform: scale(1.3); }
+.dot.done   { background: #2a9a5a; }
+
+/* Comparison table */
+.cmp-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.cmp-table th { background: #d0eed8; color: #1a5c38; font-weight: 700; padding: 8px 10px; text-align: left; border-bottom: 2px solid #90c8a0; }
+.cmp-table td { padding: 7px 10px; border-bottom: 1px solid #e0f0e4; vertical-align: top; line-height: 1.5; }
+.cmp-table tr:last-child td { border-bottom: none; }
+.cmp-table .highlight { background: #e8f8ec; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; font-weight: 700; }
+.chip-g { background: #d0f0e0; color: #1a7040; }
+.chip-w { background: #fdecd0; color: #8a4010; }
+.chip-b { background: #fde0e0; color: #a01020; }
+.method-card { background: #f4faf6; border: 1.5px solid #90c8a0; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.method-card h3 { font-size: 1rem; color: #1a5c38; margin-bottom: 6px; }
+.method-card .tag { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; color: #4a8a5a; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Vectorization Choices — Text to Numbers</h1>
+  <div id="step-counter">Step 1 of 7</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="vis-panel">
+      <div class="panel-header" id="vis-header">Visualization</div>
+      <div id="vis-content" style="padding:16px;"></div>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">Explanation</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="nav-bar">
+  <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+  <div class="dots" id="dots"></div>
+  <button id="next-btn" onclick="changeStep(1)">Next →</button>
+</div>
+
+<script>
+const STEPS = [
+  // ── Step 1: Why vectorize ─────────────────────────────────────────────────
+  {
+    title: "Why Do We Need to Vectorize Text?",
+    visHeader: "From Words to Numbers",
+    visHTML: `<div style="padding:8px 0;">
+      <div style="background:#1a5c38;color:white;border-radius:10px;padding:16px;margin-bottom:16px;font-family:Georgia,serif;font-size:0.9rem;line-height:1.6;">
+        "A young farm boy joins a rebellion and discovers he is the son of a powerful enemy."
+      </div>
+      <div style="text-align:center;font-size:2rem;margin:10px 0;color:#1a5c38;">↓</div>
+      <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:8px;">
+        ${Array.from({length:32},(_,i)=>{
+          const v = Math.sin(i*0.8)*0.5 + 0.5;
+          const g = Math.round(v*200+30);
+          return `<div style="width:22px;height:22px;background:rgb(20,${g},60);border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:8px;color:rgba(255,255,255,0.7)">${(Math.sin(i*0.8)*0.5).toFixed(1)}</div>`;
+        }).join('')}
+      </div>
+      <div style="font-size:0.78rem;color:#4a6a4a;margin-top:4px;line-height:1.5;">
+        ↑ 384-dimensional vector — each cell captures a different aspect of meaning
+      </div>
+      <div style="margin-top:14px;background:#e8f8ec;border-radius:8px;padding:12px 14px;font-size:0.85rem;line-height:1.6;color:#1a3a2a;">
+        <strong>The goal:</strong> two plot summaries about <em>similar</em> films should produce vectors that point in the same direction in 384-dimensional space.
+      </div>
+    </div>`,
+    body: `<p>Machine learning models can't process raw text — they need numbers. <strong>Vectorization</strong> converts a text document into a fixed-length numerical array (a vector) that captures its meaning.</p>
+      <p>For content-based filtering, we need vectors that satisfy one key property:</p>
+      <p style="background:#e0f0e8;border-left:3px solid #2a9a5a;padding:10px 14px;border-radius:0 6px 6px 0;font-style:italic;margin:8px 0;">"Toy Story" and "Aladdin" should produce <em>similar</em> vectors (both animated family adventures). "Toy Story" and "The Shining" should produce <em>very different</em> vectors.</p>
+      <p>There are four main approaches, ranging from simple and interpretable to powerful and expensive. Over the next few steps we'll look at each one.</p>
+      <div class="callout">📐 All approaches produce a fixed-length vector regardless of how long the original text is. The length (dimension) varies: TF-IDF can be 10,000+, sentence-transformers are 384–768.</div>`
+  },
+
+  // ── Step 2: TF-IDF ────────────────────────────────────────────────────────
+  {
+    title: "Approach 1: TF-IDF (Bag of Words)",
+    visHeader: "TF-IDF Vector (sparse)",
+    visHTML: `<div style="padding:4px 0;">
+      <div style="font-size:0.82rem;color:#2a4a2a;margin-bottom:10px;">Input: "A young farm boy joins a rebellion"</div>
+      <div style="font-size:0.72rem;color:#4a6a4a;margin-bottom:6px;font-weight:700;">VOCABULARY (10,000+ terms)</div>
+      <div style="display:grid;grid-template-columns:repeat(1,1fr);gap:3px;font-family:monospace;font-size:0.8rem;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:#4a6a4a;width:90px;font-size:0.72rem;">a</span>
+          <div style="height:14px;width:2px;background:#c0d8c0;border-radius:1px;"></div>
+          <span style="color:#b0c8b0;font-size:0.72rem;">0.0 (stopword)</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:#4a6a4a;width:90px;font-size:0.72rem;">farm</span>
+          <div style="height:14px;width:60px;background:#1a5c38;border-radius:1px;"></div>
+          <span style="color:#1a5c38;font-size:0.72rem;">0.61</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:#4a6a4a;width:90px;font-size:0.72rem;">joins</span>
+          <div style="height:14px;width:45px;background:#1a5c38;border-radius:1px;"></div>
+          <span style="color:#1a5c38;font-size:0.72rem;">0.46</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:#4a6a4a;width:90px;font-size:0.72rem;">rebellion</span>
+          <div style="height:14px;width:70px;background:#2a9a5a;border-radius:1px;"></div>
+          <span style="color:#2a9a5a;font-size:0.72rem;">0.71</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:#4a6a4a;width:90px;font-size:0.72rem;">young</span>
+          <div style="height:14px;width:30px;background:#1a5c38;border-radius:1px;"></div>
+          <span style="color:#1a5c38;font-size:0.72rem;">0.30</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:#4a6a4a;width:90px;font-size:0.72rem;">… 9,995 more</span>
+          <div style="height:14px;width:1px;background:#c0d8c0;border-radius:1px;"></div>
+          <span style="color:#b0c8b0;font-size:0.72rem;">0.0 each</span>
+        </div>
+      </div>
+      <div style="margin-top:14px;background:#fdecd0;border-radius:8px;padding:10px 12px;font-size:0.82rem;color:#5a3010;">
+        <strong>Problem:</strong> "king" and "monarch" are as different as "king" and "xylophone" — they share no dimension, so their similarity score is 0.
+      </div>
+    </div>`,
+    body: `<p style="font-size:0.8rem;color:#2a9a5a;font-weight:700;margin-bottom:12px;">📅 Became widely used: early 1990s</p>
+      <p><strong>How it works:</strong> build a vocabulary of all unique words across all documents. Each document becomes a sparse vector — one dimension per vocabulary word, weighted by how often the word appears in that document relative to all documents (TF-IDF).</p>
+      <p><strong>Strengths:</strong></p>
+      <ul>
+        <li>Simple and fast — no model training required</li>
+        <li>Interpretable — you can see exactly which words drove the similarity</li>
+        <li>Works well for keyword matching (exact term overlap)</li>
+      </ul>
+      <p><strong>Weaknesses:</strong></p>
+      <ul>
+        <li>No semantic understanding — synonyms are treated as completely different</li>
+        <li>No word order — "the dog bit the man" = "the man bit the dog"</li>
+        <li>Very high-dimensional sparse vectors (10k–100k dimensions)</li>
+      </ul>
+      <div class="callout">🔎 TF-IDF is still useful for search (finding documents that contain specific keywords), but poorly suited for <em>semantic similarity</em> between film plots.</div>`
+  },
+
+  // ── Step 3: Word2Vec ──────────────────────────────────────────────────────
+  {
+    title: "Approach 2: Word2Vec (Word Embeddings)",
+    visHeader: "Word2Vec: Semantic Geometry",
+    visHTML: `<svg viewBox="0 0 360 300" style="width:100%;max-height:300px;">
+      <!-- 2D projection of word2vec space -->
+      <!-- Cluster 1: royalty words -->
+      <circle cx="80"  cy="80"  r="5" fill="#2a9a5a"/>
+      <text   x="88"   y="84"   font-size="11" fill="#1a5c38" font-weight="600">king</text>
+      <circle cx="80"  cy="120" r="5" fill="#2a9a5a"/>
+      <text   x="88"   y="124"  font-size="11" fill="#1a5c38" font-weight="600">monarch</text>
+      <circle cx="120" cy="100" r="5" fill="#2a9a5a"/>
+      <text   x="128"  y="104"  font-size="11" fill="#1a5c38" font-weight="600">queen</text>
+      <!-- cluster box -->
+      <rect x="60" y="65" width="100" height="75" fill="none" stroke="#2a9a5a" stroke-dasharray="4,3" stroke-width="1.5" rx="6"/>
+      <text x="63" y="155" font-size="10" fill="#2a9a5a">royalty cluster</text>
+
+      <!-- Cluster 2: space/sci-fi words -->
+      <circle cx="240" cy="80"  r="5" fill="#1a5ca0"/>
+      <text   x="248"  y="84"   font-size="11" fill="#1a4a8a" font-weight="600">galaxy</text>
+      <circle cx="260" cy="120" r="5" fill="#1a5ca0"/>
+      <text   x="268"  y="124"  font-size="11" fill="#1a4a8a" font-weight="600">spacecraft</text>
+      <circle cx="220" cy="105" r="5" fill="#1a5ca0"/>
+      <text   x="228"  y="109"  font-size="11" fill="#1a4a8a" font-weight="600">orbit</text>
+      <rect x="205" y="65" width="105" height="75" fill="none" stroke="#1a5ca0" stroke-dasharray="4,3" stroke-width="1.5" rx="6"/>
+      <text x="207" y="155" font-size="10" fill="#1a5ca0">space cluster</text>
+
+      <!-- Cluster 3: family/drama -->
+      <circle cx="150" cy="220" r="5" fill="#a05030"/>
+      <text   x="158"  y="224"  font-size="11" fill="#8a3010" font-weight="600">father</text>
+      <circle cx="200" cy="235" r="5" fill="#a05030"/>
+      <text   x="208"  y="239"  font-size="11" fill="#8a3010" font-weight="600">daughter</text>
+      <circle cx="130" cy="240" r="5" fill="#a05030"/>
+      <text   x="138"  y="244"  font-size="11" fill="#8a3010" font-weight="600">family</text>
+      <rect x="118" y="208" width="100" height="48" fill="none" stroke="#a05030" stroke-dasharray="4,3" stroke-width="1.5" rx="6"/>
+      <text x="120" y="266" font-size="10" fill="#a05030">family cluster</text>
+
+      <text x="10" y="290" font-size="10" fill="#4a6a4a">← 2D projection of 300-dimensional Word2Vec space</text>
+    </svg>`,
+    body: `<p style="font-size:0.8rem;color:#2a9a5a;font-weight:700;margin-bottom:12px;">📅 Became widely used: 2013</p>
+      <p><strong>How it works:</strong> train a neural network to predict a word from its context (or vice versa). Words that appear in similar contexts end up with similar vectors. The result: a dense 100–300 dimensional vector per word.</p>
+      <p>To get a <em>document</em> vector, you average the word vectors. "rebellion" and "uprising" end up close in this space; "rebellion" and "carbonara" end up far apart.</p>
+      <p><strong>Strengths:</strong></p>
+      <ul>
+        <li>Captures semantic similarity — synonyms are close in vector space</li>
+        <li>Dense and compact (300 dims vs. 10,000+ for TF-IDF)</li>
+        <li>Pre-trained models available (Google News, GloVe, etc.)</li>
+      </ul>
+      <p><strong>Weaknesses:</strong></p>
+      <ul>
+        <li>Averaging word vectors loses sentence structure: "bank robbery" ≈ "robbery bank" ≈ "bank of a river" + "robbery"</li>
+        <li>No context — the word "bank" has one vector regardless of financial vs. river meaning</li>
+      </ul>
+      <div class="callout">💡 Word2Vec is a big step up from TF-IDF for semantic similarity, but averaging word vectors is still a crude approximation of sentence meaning.</div>`
+  },
+
+  // ── Step 4: Sentence Transformers ─────────────────────────────────────────
+  {
+    title: "Approach 3: Sentence Transformers",
+    visHeader: "Context-Aware Sentence Embeddings",
+    visHTML: `<div style="padding:6px 0;">
+      <div style="background:#1a3a22;color:#7affbe;font-family:monospace;font-size:0.82rem;border-radius:8px;padding:14px;margin-bottom:12px;line-height:1.7;">
+        Input: <span style="color:white">"The <span style="background:#2a9a5a;padding:0 3px;border-radius:2px;">bank</span> agreed to fund the deal"</span><br>
+        → <span style="color:#7affbe">bank = [0.4, −0.1, 0.8 …]</span> <span style="color:#aaffcc;font-size:0.75rem;">(financial sense)</span><br><br>
+        Input: <span style="color:white">"He sat on the <span style="background:#1a5ca0;padding:0 3px;border-radius:2px;">bank</span> of the river"</span><br>
+        → <span style="color:#7ad4ff">bank = [−0.3, 0.9, −0.1 …]</span> <span style="color:#aad4ff;font-size:0.75rem;">(geographic sense)</span>
+      </div>
+      <div style="background:#e8f8ec;border-radius:8px;padding:12px;font-size:0.83rem;line-height:1.6;color:#1a3a22;margin-bottom:12px;">
+        <strong>BERT-style architecture:</strong> each word's embedding is shaped by <em>all other words in the sentence</em> via attention. A sentence-transformer fine-tunes this so the final [CLS] token represents the <em>entire sentence's</em> meaning.
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div style="background:#d0f0e0;border-radius:6px;padding:10px;font-size:0.8rem;color:#1a4a2a;">
+          <strong>Same plot, different words</strong><br>
+          <span style="color:#2a9a5a">cosine sim ≈ 0.91</span>
+        </div>
+        <div style="background:#fde0d0;border-radius:6px;padding:10px;font-size:0.8rem;color:#4a1a10;">
+          <strong>Different genres entirely</strong><br>
+          <span style="color:#d03020">cosine sim ≈ 0.11</span>
+        </div>
+      </div>
+    </div>`,
+    body: `<p style="font-size:0.8rem;color:#2a9a5a;font-weight:700;margin-bottom:12px;">📅 Became widely used: 2019</p>
+      <p><strong>How it works:</strong> a transformer model (like BERT) processes the entire sentence at once. Each word's representation is shaped by all other words via <em>self-attention</em> — so "bank" means something different in a financial vs. geographic context.</p>
+      <p>Sentence-transformer models are then fine-tuned specifically to produce vectors where <em>semantically similar sentences are close</em> in embedding space (using contrastive learning on pairs of similar/dissimilar sentences).</p>
+      <p><strong>Strengths:</strong></p>
+      <ul>
+        <li>Context-aware — handles polysemy, negation, complex sentence structure</li>
+        <li>Excellent semantic similarity without hand-crafted features</li>
+        <li>Free to run locally — no API costs</li>
+        <li>Fast for inference (especially smaller models like MiniLM)</li>
+      </ul>
+      <p><strong>Weaknesses:</strong></p>
+      <ul>
+        <li>Token length limit (~256–512 tokens) — very long documents get truncated</li>
+        <li>Less interpretable than TF-IDF</li>
+      </ul>
+      <div class="callout">✅ This is the approach we use.</div>`
+  },
+
+  // ── Step 5: OpenAI Embeddings ─────────────────────────────────────────────
+  {
+    title: "Approach 4: OpenAI Embeddings",
+    visHeader: "OpenAI text-embedding-3-small",
+    visHTML: `<div style="padding:8px 0;">
+      <div style="background:#0d0d0d;border-radius:10px;padding:16px;font-family:monospace;font-size:0.82rem;color:#c0c0c0;margin-bottom:14px;line-height:1.8;">
+        <span style="color:#10a37f">import</span> openai<br>
+        client = openai.<span style="color:#10a37f">OpenAI</span>()<br><br>
+        resp = client.embeddings.<span style="color:#10a37f">create</span>(<br>
+        &nbsp;&nbsp;model=<span style="color:#e0a040">"text-embedding-3-small"</span>,<br>
+        &nbsp;&nbsp;input=<span style="color:#e0a040">"A young farm boy…"</span><br>
+        )<br>
+        vector = resp.data[0].embedding  <span style="color:#5a5a5a"># 1536-dim</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+        <div style="background:#d0f0e0;border-radius:6px;padding:10px;font-size:0.82rem;color:#1a4a2a;">
+          <strong style="display:block;margin-bottom:4px;">✅ Quality</strong>
+          State of the art similarity. 1,536 dims vs. 384. Generally outperforms open models.
+        </div>
+        <div style="background:#fde8d0;border-radius:6px;padding:10px;font-size:0.82rem;color:#4a2a10;">
+          <strong style="display:block;margin-bottom:4px;">⚠ Cost</strong>
+          $0.00002 / 1k tokens. 1,200 summaries × avg 400 tokens = ~$0.01 once. But live queries add up.
+        </div>
+        <div style="background:#fde8d0;border-radius:6px;padding:10px;font-size:0.82rem;color:#4a2a10;">
+          <strong style="display:block;margin-bottom:4px;">⚠ API dependency</strong>
+          Requires internet + API key. Breaks if OpenAI changes pricing or retires the model.
+        </div>
+        <div style="background:#fde0e0;border-radius:6px;padding:10px;font-size:0.82rem;color:#4a1020;">
+          <strong style="display:block;margin-bottom:4px;">❌ For a course</strong>
+          Students would each need a key. Costs would be unpredictable. Not reproducible.
+        </div>
+      </div>
+    </div>`,
+    body: `<p style="font-size:0.8rem;color:#2a9a5a;font-weight:700;margin-bottom:12px;">📅 Became widely used: 2022</p>
+      <p>OpenAI's embedding API produces high-dimensional vectors via an HTTP call. The model is larger, trained on more data, and generally produces higher-quality semantic vectors than open-source alternatives.</p>
+      <p><strong>Why we don't use it for this course:</strong></p>
+      <ul>
+        <li>Every call costs money — pre-computing 1,200 embeddings once is fine, but per-query embedding (for new user ratings) adds up</li>
+        <li>Requires a live internet connection and a valid API key — neither is guaranteed in a classroom</li>
+        <li>OpenAI has retired models before; a course that depends on a specific model version may break in future semesters</li>
+        <li>Students can't inspect or retrain the model — it's a black box API</li>
+      </ul>
+      <p>For a production system where quality matters more than cost or interpretability, OpenAI embeddings are a strong choice. For a reproducible, free, offline-capable course demo, local models win.</p>
+      <div class="callout">🏭 Production heuristic: local models for batch pre-computation; API models for real-time queries where latency < cost.</div>`
+  },
+
+  // ── Step 6: Comparison table (full-width — vis panel hidden via renderStep)
+  {
+    title: "Side-by-Side Comparison",
+    visHeader: "",
+    visHTML: ``,
+    fullWidth: true,
+    body: `<div style="overflow-x:auto;margin-bottom:16px;">
+      <table class="cmp-table">
+        <thead>
+          <tr>
+            <th>Approach</th>
+            <th>Dims</th>
+            <th>Semantic?</th>
+            <th>Context?</th>
+            <th>Cost</th>
+            <th>Speed</th>
+            <th>Interpretable?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>TF-IDF</strong></td>
+            <td>10k–100k</td>
+            <td><span class="chip chip-b">No</span></td>
+            <td><span class="chip chip-b">No</span></td>
+            <td><span class="chip chip-g">Free</span></td>
+            <td><span class="chip chip-g">Very fast</span></td>
+            <td><span class="chip chip-g">Yes</span></td>
+          </tr>
+          <tr>
+            <td><strong>Word2Vec</strong></td>
+            <td>100–300</td>
+            <td><span class="chip chip-g">Yes</span></td>
+            <td><span class="chip chip-b">No</span></td>
+            <td><span class="chip chip-g">Free</span></td>
+            <td><span class="chip chip-g">Fast</span></td>
+            <td><span class="chip chip-w">Partial</span></td>
+          </tr>
+          <tr class="highlight">
+            <td><strong>Sentence Transformers</strong><br><small style="color:#2a9a5a">→ our choice</small></td>
+            <td>384–768</td>
+            <td><span class="chip chip-g">Yes</span></td>
+            <td><span class="chip chip-g">Yes</span></td>
+            <td><span class="chip chip-g">Free</span></td>
+            <td><span class="chip chip-g">Fast</span></td>
+            <td><span class="chip chip-w">Partial</span></td>
+          </tr>
+          <tr>
+            <td><strong>OpenAI API</strong></td>
+            <td>1,536</td>
+            <td><span class="chip chip-g">Yes</span></td>
+            <td><span class="chip chip-g">Yes</span></td>
+            <td><span class="chip chip-b">$$</span></td>
+            <td><span class="chip chip-w">Network</span></td>
+            <td><span class="chip chip-b">No</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The four approaches form a ladder: each rung adds capability but also complexity and (sometimes) cost.</p>
+    <p>The choice depends on your constraints:</p>
+    <ul>
+      <li><strong>Keyword search / exact match needed?</strong> → TF-IDF is fine</li>
+      <li><strong>Semantic similarity on short texts, interpretability matters?</strong> → Word2Vec + mean pooling</li>
+      <li><strong>Best quality, free, offline, longer documents?</strong> → Sentence Transformers ✅</li>
+      <li><strong>Maximum quality, budget available, API acceptable?</strong> → OpenAI or similar</li>
+    </ul>
+    <p>For this course we need: free, works offline in a classroom, good quality on paragraph-length plot summaries, fast enough to pre-compute 1,200 vectors on a laptop in ~1 minute. Sentence Transformers is the clear winner.</p>
+    <div class="callout">📌 This decision process — enumerate options, state constraints, pick the one that satisfies them — is exactly how you make technology decisions in industry.</div>`
+  },
+
+  // ── Step 7: Why MiniLM ────────────────────────────────────────────────────
+  {
+    title: "Why all-MiniLM-L6-v2 Specifically?",
+    visHeader: "Model Selection: Quality vs. Speed",
+    visHTML: `<svg viewBox="0 0 360 300" style="width:100%;max-height:300px;">
+      <!-- axes -->
+      <line x1="50" y1="260" x2="340" y2="260" stroke="#90c8a0" stroke-width="1.5"/>
+      <line x1="50" y1="20"  x2="50"  y2="260" stroke="#90c8a0" stroke-width="1.5"/>
+      <text x="195" y="285" font-size="11" fill="#2a5a2a" text-anchor="middle" font-weight="600">↑ Quality (SBERT STS score)</text>
+      <text x="15"  y="145" font-size="11" fill="#2a5a2a" text-anchor="middle" font-weight="600" transform="rotate(-90 15 145)">Speed (sentences/sec) ↑</text>
+
+      <!-- TF-IDF: fast but low quality -->
+      <circle cx="80"  cy="50"  r="7" fill="#d04030" opacity="0.85"/>
+      <text   x="90"   y="46"   font-size="10" fill="#d04030" font-weight="600">TF-IDF</text>
+      <text   x="90"   y="58"   font-size="9"  fill="#8a3010">very fast, low quality</text>
+
+      <!-- Word2Vec average -->
+      <circle cx="140" cy="90" r="7" fill="#e07820" opacity="0.85"/>
+      <text   x="150"  y="86"  font-size="10" fill="#e07820" font-weight="600">Word2Vec avg</text>
+      <text   x="150"  y="98"  font-size="9"  fill="#8a5010">fast, moderate quality</text>
+
+      <!-- all-MiniLM-L6-v2: our choice -->
+      <circle cx="220" cy="110" r="10" fill="#1a5c38"/>
+      <circle cx="220" cy="110" r="10" fill="none" stroke="#2a9a5a" stroke-width="2.5" stroke-dasharray="4,2"/>
+      <text   x="233"  y="106"  font-size="10" fill="#1a5c38" font-weight="700">all-MiniLM-L6-v2</text>
+      <text   x="233"  y="118"  font-size="9"  fill="#2a7a3a">★ fast &amp; high quality</text>
+
+      <!-- all-mpnet-base-v2 -->
+      <circle cx="280" cy="180" r="7" fill="#1a4a8a" opacity="0.85"/>
+      <text   x="290"  y="176"  font-size="10" fill="#1a4a8a" font-weight="600">mpnet-base-v2</text>
+      <text   x="290"  y="188"  font-size="9"  fill="#1a3a6a">slower, higher quality</text>
+
+      <!-- OpenAI ada -->
+      <circle cx="320" cy="210" r="7" fill="#7a3080" opacity="0.85"/>
+      <text   x="240"  y="218"  font-size="10" fill="#7a3080" font-weight="600">OpenAI text-emb-3</text>
+      <text   x="240"  y="230"  font-size="9"  fill="#5a1060">API-dependent, best quality</text>
+    </svg>
+    <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.8rem;line-height:1.55;">
+      <div style="background:#e8f8ec;border-radius:6px;padding:9px 11px;color:#1a3a22;">
+        <strong style="display:block;margin-bottom:3px;">SBERT STS score</strong>
+        Semantic Textual Similarity benchmark. Pairs of sentences are rated 0–5 for similarity by human annotators; the model's cosine similarities are compared to those ratings using Spearman correlation. Higher = the model's notion of similarity better matches human judgement.
+      </div>
+      <div style="background:#e8f8ec;border-radius:6px;padding:9px 11px;color:#1a3a22;">
+        <strong style="display:block;margin-bottom:3px;">Sentences / sec</strong>
+        How many sentences the model can encode per second on a CPU. Relevant here because we pre-compute embeddings for ~1,200 movie summaries on a laptop — a slow model makes that painful.
+      </div>
+    </div>`,
+    body: `<p><strong>all-MiniLM-L6-v2</strong> is a sentence-transformer model from the HuggingFace Sentence-Transformers library. It's a distilled (compressed) version of a larger transformer, optimized to be fast while retaining most of the quality.</p>
+      <p><strong>Specifics:</strong></p>
+      <ul>
+        <li><strong>Architecture:</strong> 6-layer MiniLM distilled from a 12-layer BERT</li>
+        <li><strong>Output:</strong> 384-dimensional unit-norm vector</li>
+        <li><strong>Training:</strong> fine-tuned on 1 billion sentence pairs for semantic similarity</li>
+        <li><strong>Speed:</strong> ~14,000 sentences/sec on CPU — our 1,200 summaries take about 1 minute</li>
+        <li><strong>Quality:</strong> 80.9 on SBERT STS benchmark (vs. 86.7 for mpnet-base at 2× the time)</li>
+      </ul>
+      <p>The SBERT benchmark measures how well the model separates similar from dissimilar sentence pairs — exactly what we need for movie plot similarity.</p>
+      <div class="callout">🎬 Next: <strong>Walkthrough 3 — The CBF Pipeline</strong> — now that we have embeddings, how do we turn them into recommendations?</div>`
+  },
+];
+
+let step = 0;
+
+function renderStep() {
+  const s = STEPS[step];
+  document.getElementById("step-counter").textContent = `Step ${step + 1} of ${STEPS.length}`;
+  document.getElementById("vis-header").textContent = s.visHeader;
+  document.getElementById("vis-content").innerHTML  = s.visHTML;
+  document.getElementById("step-title").textContent = s.title;
+  document.getElementById("step-body").innerHTML    = s.body;
+  document.getElementById("vis-panel").style.display = s.fullWidth ? "none" : "";
+  document.getElementById("prev-btn").disabled      = step === 0;
+  document.getElementById("next-btn").disabled      = step === STEPS.length - 1;
+  document.getElementById("next-btn").textContent   = step === STEPS.length - 1 ? "Done ✓" : "Next →";
+  document.querySelectorAll(".dot").forEach((d, i) => {
+    d.classList.remove("active", "done");
+    if (i === step) d.classList.add("active");
+    else if (i < step) d.classList.add("done");
+  });
+}
+
+function changeStep(dir) {
+  const next = step + dir;
+  if (next < 0 || next >= STEPS.length) return;
+  step = next;
+  renderStep();
+}
+
+const dotsEl = document.getElementById("dots");
+STEPS.forEach((_, i) => {
+  const d = document.createElement("div");
+  d.className = "dot";
+  d.onclick = () => { step = i; renderStep(); };
+  dotsEl.appendChild(d);
+});
+
+renderStep();
+</script>
+</body>
+</html>

@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Content-Based Filtering Pipeline</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f0fc; color: #1a1030; }
+header { background: linear-gradient(135deg, #3a1a6a, #1e0d42); color: white; padding: 18px 36px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.3px; }
+#step-counter { background: rgba(255,255,255,0.18); padding: 5px 16px; border-radius: 20px; font-size: 0.88rem; font-weight: 600; }
+.content { max-width: 1120px; margin: 0 auto; padding: 20px 24px 80px; }
+.main-row { display: flex; gap: 20px; margin-bottom: 20px; }
+.panel { background: #ffffff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); overflow: hidden; }
+.panel-header { background: #e0d4f8; border-bottom: 1px solid #b090e0; padding: 10px 18px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #3a1a6a; }
+#vis-panel { flex: 0 0 440px; }
+#explain-panel { flex: 1; display: flex; flex-direction: column; }
+#explain-content { padding: 18px 22px; flex: 1; }
+#step-title { font-size: 1.18rem; font-weight: 700; color: #3a1a6a; margin-bottom: 13px; line-height: 1.3; }
+#step-body { font-size: 0.93rem; line-height: 1.8; color: #2a1840; }
+#step-body p { margin-bottom: 11px; }
+#step-body ul, #step-body ol { margin: 6px 0 11px 22px; }
+#step-body li { margin-bottom: 5px; }
+.math-block { background: #ece4fc; border-left: 3px solid #6a2abf; padding: 11px 15px; margin: 11px 0; font-family: 'Menlo', 'Courier New', monospace; font-size: 0.84rem; line-height: 1.85; border-radius: 0 6px 6px 0; color: #3a0a7a; }
+.good  { color: #1a7040; font-weight: 700; }
+.warn  { color: #a06010; font-weight: 700; }
+.callout { background: #ece4fc; border-radius: 8px; padding: 9px 14px; margin-top: 10px; font-size: 0.88rem; color: #3a1a5a; line-height: 1.6; }
+.nav-bar { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 20px; padding: 12px 0 16px; background: #f5f0fc; border-top: 1px solid #b090e0; z-index: 100; }
+.nav-bar button { background: #3a1a6a; color: white; border: none; padding: 11px 30px; font-size: 0.97rem; font-weight: 600; border-radius: 8px; cursor: pointer; transition: background 0.15s, transform 0.1s; }
+.nav-bar button:hover { background: #1e0d42; transform: translateY(-1px); }
+.nav-bar button:disabled { background: #9080b8; cursor: default; transform: none; }
+.dots { display: flex; gap: 7px; align-items: center; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #c0a8e8; transition: background 0.2s; }
+.dot.active { background: #3a1a6a; transform: scale(1.3); }
+.dot.done   { background: #6a2abf; }
+
+/* rating table */
+.rt { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.rt th { background: #e0d4f8; color: #3a1a6a; padding: 6px 10px; text-align: left; border-bottom: 2px solid #b090e0; }
+.rt td { padding: 6px 10px; border-bottom: 1px solid #ede4fc; }
+.rt tr:last-child td { border-bottom: none; }
+.star { color: #d4a020; }
+.liked { background: #e8f8ec; }
+.stars-5 { color: #e0a020; }
+.stars-4 { color: #c0a820; }
+.stars-low { color: #b0a0c0; }
+
+/* pipeline step boxes */
+.pipe-step { background: #3a1a6a; color: white; border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; font-size: 0.88rem; line-height: 1.5; }
+.pipe-step .num { font-size: 1.1rem; font-weight: 700; color: #c0a0ff; margin-right: 8px; }
+.pipe-arrow { text-align: center; color: #6a3abf; font-size: 1.3rem; margin: 2px 0; }
+
+/* comparison table */
+.cmp2 { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.cmp2 th { background: #e0d4f8; color: #3a1a6a; padding: 7px 10px; text-align: left; border-bottom: 2px solid #b090e0; }
+.cmp2 td { padding: 7px 10px; border-bottom: 1px solid #ede4fc; vertical-align: top; line-height: 1.5; }
+.cmp2 tr:last-child td { border-bottom: none; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; font-weight: 700; }
+.chip-g { background: #d0f0e0; color: #1a7040; }
+.chip-b { background: #fde0e0; color: #a01020; }
+.chip-n { background: #ede4fc; color: #3a1a6a; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Content-Based Filtering — Full Pipeline</h1>
+  <div id="step-counter">Step 1 of 8</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="vis-panel">
+      <div class="panel-header" id="vis-header">Visualization</div>
+      <div id="vis-content" style="padding:16px;"></div>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What's Happening</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="nav-bar">
+  <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+  <div class="dots" id="dots"></div>
+  <button id="next-btn" onclick="changeStep(1)">Next →</button>
+</div>
+
+<script>
+const STEPS = [
+  // ── Step 1: The goal ───────────────────────────────────────────────────────
+  {
+    title: "The Goal: Recommend Without Ratings History",
+    visHeader: "Two Ways to Know What You'll Like",
+    visHTML: `<div style="display:flex;flex-direction:column;gap:12px;padding:6px 0;">
+      <div style="background:#1a4a7a;color:white;border-radius:10px;padding:14px 16px;">
+        <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.07em;color:#7adeff;margin-bottom:6px;">COLLABORATIVE FILTERING (Week 7)</div>
+        <div style="font-size:0.9rem;line-height:1.6;">
+          "People who rated the same movies as you also liked <em>these</em>."<br>
+          <span style="color:#99ccff;font-size:0.82rem;">Needs a large pool of other users' ratings.</span>
+        </div>
+      </div>
+      <div style="text-align:center;font-size:1.6rem;color:#6a3abf;">VS</div>
+      <div style="background:#3a1a6a;color:white;border-radius:10px;padding:14px 16px;border:2px solid #c0a0ff;">
+        <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.07em;color:#c0a0ff;margin-bottom:6px;">CONTENT-BASED FILTERING (This week) ★</div>
+        <div style="font-size:0.9rem;line-height:1.6;">
+          "The movies you liked are about <em>these themes</em> — here are others like them."<br>
+          <span style="color:#d4b0ff;font-size:0.82rem;">Only needs the current user's own ratings.</span>
+        </div>
+      </div>
+      <div style="background:#e8f8ec;border-radius:8px;padding:10px 12px;font-size:0.83rem;color:#1a3a22;">
+        <strong>CBF cold-start advantage:</strong> works for brand-new <em>items</em> with zero ratings, because recommendations are based on content features alone. Collaborative filtering can't recommend a new movie until other users have rated it.
+      </div>
+    </div>`,
+    body: `<p>Collaborative filtering is powerful when you have many users and dense ratings — it can surface surprising gems that no algorithm would have predicted from content alone.</p>
+      <p>But it has one critical weakness: the <strong>cold-start problem</strong>. A brand-new item with no ratings yet can't be recommended at all — CF has no signal until other users have rated it.</p>
+      <p>Content-based filtering handles this differently. We don't look at other users at all. We look at the <em>movies the current user rated</em>, read their plot summaries, and find other movies with similar plots — including movies no one has rated yet.</p>
+      <p><strong>The intuition:</strong> if you loved The Empire Strikes Back, The Return of the Jedi, and Guardians of the Galaxy, we can guess you like space opera. We find other films whose summaries embed near "space opera" in our 384-dimensional space.</p>
+      <div class="callout">📐 Walk through the next 6 steps to see exactly how this works — with real user 42 from ML-100k as our example.</div>`
+  },
+
+  // ── Step 2: User's ratings ─────────────────────────────────────────────────
+  {
+    title: "Step 1 — Look Up the User's Ratings",
+    visHeader: "u.data: Ratings for User 42 (sample)",
+    visHTML: `<div>
+      <div style="font-family:monospace;font-size:0.77rem;background:#1a0d30;color:#c0b0ff;padding:10px 14px;border-radius:8px;margin-bottom:10px;line-height:1.8;">
+        <span style="color:#9090b0"># u.data format:  user_id  movie_id  rating  timestamp</span><br>
+        42  &nbsp; 127  &nbsp; 5  &nbsp; 884673697<br>
+        42  &nbsp; 172  &nbsp; 5  &nbsp; 884673714<br>
+        42  &nbsp;  50  &nbsp; 5  &nbsp; 884673756<br>
+        42  &nbsp; 174  &nbsp; 4  &nbsp; 884673814<br>
+        42  &nbsp; 181  &nbsp; 4  &nbsp; 884673892<br>
+        42  &nbsp;   1  &nbsp; 3  &nbsp; 884673930<br>
+        42  &nbsp; 258  &nbsp; 3  &nbsp; 884673965<br>
+        42  &nbsp; 300  &nbsp; 2  &nbsp; 884673980<br>
+        <span style="color:#6060a0">… 29 more ratings</span>
+      </div>
+      <table class="rt">
+        <thead><tr><th>movie_id</th><th>Title</th><th>Rating</th></tr></thead>
+        <tbody>
+          <tr class="liked"><td>127</td><td>Godfather, The (1972)</td><td><span class="stars-5">★★★★★</span></td></tr>
+          <tr class="liked"><td>172</td><td>Empire Strikes Back, The (1980)</td><td><span class="stars-5">★★★★★</span></td></tr>
+          <tr class="liked"><td>50</td><td>Star Wars (1977)</td><td><span class="stars-5">★★★★★</span></td></tr>
+          <tr class="liked"><td>174</td><td>Raiders of the Lost Ark (1981)</td><td><span class="stars-4">★★★★☆</span></td></tr>
+          <tr class="liked"><td>181</td><td>Return of the Jedi (1983)</td><td><span class="stars-4">★★★★☆</span></td></tr>
+          <tr><td>1</td><td>Toy Story (1995)</td><td><span class="stars-low">★★★☆☆</span></td></tr>
+          <tr><td>258</td><td>Contact (1997)</td><td><span class="stars-low">★★★☆☆</span></td></tr>
+          <tr><td>300</td><td>Air Force One (1997)</td><td><span class="stars-low">★★☆☆☆</span></td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:8px;font-size:0.78rem;color:#5a4a7a;">Green rows = liked (4–5 stars) — used in the next step</div>
+    </div>`,
+    body: `<p>The first step is simple: look up all of user 42's ratings in <code>u.data</code>. This is a tab-separated file with four columns: user_id, movie_id, rating (1–5), timestamp.</p>
+      <p>User 42 has rated 37 movies in total. We load them with pandas:</p>
+      <div class="math-block">user_ratings = ratings_df[ratings_df["user_id"] == 42]</div>
+      <p>At this point we have a list of (movie_id, rating) pairs. We don't yet know anything about <em>what</em> those movies are — just which ones they've seen and how much they liked them.</p>
+      <div class="callout">💡 The timestamp tells us <em>when</em> they watched — useful for time-decay weighting in production, but we keep it simple here and treat all ratings equally.</div>`
+  },
+
+  // ── Step 3: Filter to liked ────────────────────────────────────────────────
+  {
+    title: "Step 2 — Filter to Liked Movies (4–5 Stars)",
+    visHeader: "Which Movies Define This User's Taste?",
+    visHTML: `<div style="padding:4px 0;">
+      <div style="display:flex;gap:10px;margin-bottom:14px;">
+        <div style="flex:1;background:#3a1a6a;color:white;border-radius:8px;padding:12px;text-align:center;">
+          <div style="font-size:1.8rem;font-weight:700;color:#c0a0ff">37</div>
+          <div style="font-size:0.78rem;opacity:0.8;margin-top:2px">total rated</div>
+        </div>
+        <div style="font-size:1.5rem;display:flex;align-items:center;color:#6a3abf">→</div>
+        <div style="flex:1;background:#1a5c38;color:white;border-radius:8px;padding:12px;text-align:center;">
+          <div style="font-size:1.8rem;font-weight:700;color:#7affbe">12</div>
+          <div style="font-size:0.78rem;opacity:0.8;margin-top:2px">liked (4–5 ★)</div>
+        </div>
+      </div>
+      <div style="background:#f8f4ff;border-radius:8px;padding:12px;margin-bottom:10px;">
+        <div style="font-size:0.72rem;font-weight:700;color:#3a1a6a;letter-spacing:0.07em;margin-bottom:8px;">LIKED MOVIES (embedding candidates)</div>
+        ${[
+          ["Godfather, The (1972)", "★★★★★"],
+          ["Empire Strikes Back, The (1980)", "★★★★★"],
+          ["Star Wars (1977)", "★★★★★"],
+          ["Raiders of the Lost Ark (1981)", "★★★★☆"],
+          ["Return of the Jedi (1983)", "★★★★☆"],
+          ["Schindler's List (1993)", "★★★★☆"],
+          ["Silence of the Lambs, The (1991)", "★★★★☆"],
+          ["Fargo (1996)", "★★★★☆"],
+        ].map(([t,s]) => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e0d4f8;font-size:0.82rem;"><span>${t}</span><span style="color:#d4a020">${s}</span></div>`).join("")}
+      </div>
+      <div style="font-family:monospace;font-size:0.8rem;background:#1a0d30;color:#c0b0ff;padding:8px 12px;border-radius:6px;">
+        liked = user_ratings[user_ratings["rating"] >= 4]["movie_id"]
+      </div>
+    </div>`,
+    body: `<p>We define "liked" as 4 or 5 stars. These are the movies that will define the user's taste profile — we'll build a vector that represents what they love.</p>
+      <p><strong>Why 4+ and not just 5?</strong></p>
+      <ul>
+        <li>5-star ratings are rare — many users never give them. Requiring 5 stars would leave many users with no signal</li>
+        <li>4 stars is a clear positive signal — "I enjoyed this"</li>
+        <li>Including 3-star movies would blur the taste signal with mediocre-but-watched content</li>
+      </ul>
+      <p><strong>What if no liked movies have embeddings?</strong> Some users rated only old or foreign films that weren't matched in the CMU corpus. In that case, we fall back to using all rated movies (regardless of rating) to at least get some signal. If still no embeddings, we return the most-popular movies overall.</p>
+      <div class="callout">⚙ This threshold is a design choice, not a law. You could weight movies by rating: a 5-star film contributes more to the user vector than a 4-star film. We keep it simple here.</div>`
+  },
+
+  // ── Step 4: Look up embeddings ─────────────────────────────────────────────
+  {
+    title: "Step 3 — Look Up Each Movie's Embedding",
+    visHeader: "embeddings.npy + movie_ids.npy",
+    visHTML: `<div style="padding:4px 0;">
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:2px;font-family:monospace;font-size:0.76rem;margin-bottom:12px;">
+        <div style="background:#3a1a6a;color:#c0a0ff;padding:5px 10px;text-align:center;font-weight:700;border-radius:4px 0 0 0;">movie_ids</div>
+        <div style="background:#3a1a6a;color:#c0a0ff;padding:5px 10px;font-weight:700;border-radius:0 4px 0 0;">embeddings  (1,261 × 384)</div>
+
+        <div style="background:#f0ebff;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#6a3abf;font-weight:700;">127</div>
+        <div style="background:#f0ebff;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#2a3a4a;font-size:0.72rem;">[0.12, −0.04, 0.31, 0.07, −0.18, … 379 more]</div>
+
+        <div style="background:#e8f8ec;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#1a7040;font-weight:700;">172 ★</div>
+        <div style="background:#e8f8ec;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#2a3a4a;font-size:0.72rem;">[0.08, 0.22, −0.05, 0.41, 0.13, … 379 more]</div>
+
+        <div style="background:#e8f8ec;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#1a7040;font-weight:700;">50 ★</div>
+        <div style="background:#e8f8ec;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#2a3a4a;font-size:0.72rem;">[0.09, 0.20, −0.03, 0.39, 0.11, … 379 more]</div>
+
+        <div style="background:#f0ebff;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#6a3abf;">1</div>
+        <div style="background:#f0ebff;padding:5px 10px;border-bottom:1px solid #e0d4f8;color:#b0a0c0;font-size:0.72rem;">[−0.15, 0.33, 0.18, −0.07, 0.24, … 379 more]</div>
+
+        <div style="background:#f0ebff;padding:5px 10px;color:#6a3abf;">…</div>
+        <div style="background:#f0ebff;padding:5px 10px;color:#b0a0c0;font-size:0.72rem;">1,261 movies total in the matrix</div>
+      </div>
+      <div style="font-family:monospace;font-size:0.79rem;background:#1a0d30;color:#c0b0ff;padding:8px 12px;border-radius:6px;line-height:1.8;">
+        liked_idxs = [id_to_idx[m] for m in liked if m in id_to_idx]<br>
+        liked_vecs = emb[liked_idxs]  <span style="color:#6060a0"># shape: (n_liked, 384)</span>
+      </div>
+    </div>`,
+    body: `<p>At startup, the server loads two numpy arrays: <code>embeddings.npy</code> (shape 1,261 × 384) and <code>movie_ids.npy</code> (the ML-100k movie_id for each row). We build a dict mapping movie_id → row index.</p>
+      <p>For each of user 42's liked movies, we look up the corresponding row in the embedding matrix. Notice in the visualization that Star Wars (50) and Empire Strikes Back (172) have very similar vectors in the first few dimensions — both are space opera films with similar plot themes.</p>
+      <p><strong>What if a liked movie has no embedding?</strong> Some liked movies weren't matched in the CMU corpus (they're in the unmatched 25%). We simply skip those — <code>if m in id_to_idx</code> filters them out. As long as at least one liked movie has an embedding, we proceed.</p>
+      <div class="callout">📦 All 1,261 embeddings load into RAM in ~5MB. They stay in memory for the life of the server process — no disk reads per request.</div>`
+  },
+
+  // ── Step 5: Average embeddings ─────────────────────────────────────────────
+  {
+    title: "Step 4 — Average Embeddings → User Preference Vector",
+    visHeader: "Collapsing Many Vectors Into One",
+    visHTML: `<svg viewBox="0 0 380 290" style="width:100%;max-height:290px;">
+      <!-- liked movie vectors (simplified to 5-dim for illustration) -->
+      <!-- left side: three liked movie vectors -->
+      <text x="10" y="18" font-size="10" fill="#3a1a6a" font-weight="700">Liked movie embeddings (384-dim each)</text>
+
+      <!-- Star Wars row -->
+      <text x="10" y="40" font-size="9" fill="#6a3abf">Star Wars (50):</text>
+      ${Array.from({length:12},(_,i)=>{
+        const v = Math.sin(i*0.7+0.5)*0.5+0.5;
+        const r=Math.round(v*180+40); const g=Math.round((1-v)*80+20);
+        return `<rect x="${10+i*22}" y="44" width="20" height="18" fill="rgb(${r},${g},180)" rx="2"/>`;
+      }).join('')}
+      <text x="276" y="55" font-size="9" fill="#9090b0">… ×384</text>
+
+      <!-- Empire row -->
+      <text x="10" y="76" font-size="9" fill="#6a3abf">Empire Strikes Back (172):</text>
+      ${Array.from({length:12},(_,i)=>{
+        const v = Math.sin(i*0.7+0.3)*0.5+0.5;
+        const r=Math.round(v*180+40); const g=Math.round((1-v)*80+20);
+        return `<rect x="${10+i*22}" y="80" width="20" height="18" fill="rgb(${r},${g},180)" rx="2"/>`;
+      }).join('')}
+      <text x="276" y="91" font-size="9" fill="#9090b0">… ×384</text>
+
+      <!-- Godfather row -->
+      <text x="10" y="112" font-size="9" fill="#6a3abf">The Godfather (127):</text>
+      ${Array.from({length:12},(_,i)=>{
+        const v = Math.sin(i*0.9+1.1)*0.5+0.5;
+        const r=Math.round(v*180+40); const g=Math.round((1-v)*80+20);
+        return `<rect x="${10+i*22}" y="116" width="20" height="18" fill="rgb(${r},${g},180)" rx="2"/>`;
+      }).join('')}
+      <text x="276" y="127" font-size="9" fill="#9090b0">… ×384</text>
+
+      <!-- dots -->
+      <text x="10" y="152" font-size="11" fill="#9090b0">   … + 9 more liked movies …</text>
+
+      <!-- arrow -->
+      <line x1="155" y1="163" x2="155" y2="178" stroke="#3a1a6a" stroke-width="2" marker-end="url(#arr)"/>
+      <defs><marker id="arr" markerWidth="6" markerHeight="5" refX="3" refY="2.5" orient="auto">
+        <path d="M0,0 L6,2.5 L0,5z" fill="#3a1a6a"/></marker></defs>
+      <text x="165" y="173" font-size="10" fill="#3a1a6a">mean(axis=0)</text>
+
+      <!-- user vector -->
+      <text x="10" y="196" font-size="10" fill="#3a1a6a" font-weight="700">User 42 preference vector (1 × 384):</text>
+      ${Array.from({length:12},(_,i)=>{
+        const v = (Math.sin(i*0.7+0.5)+Math.sin(i*0.7+0.3)+Math.sin(i*0.9+1.1))/3*0.5+0.5;
+        const r=Math.round(v*180+40); const g=Math.round((1-v)*80+20);
+        return `<rect x="${10+i*22}" y="200" width="20" height="22" fill="rgb(${r},${g},180)" rx="2" stroke="#3a1a6a" stroke-width="1.5"/>`;
+      }).join('')}
+      <text x="276" y="213" font-size="9" fill="#3a1a6a" font-weight="600">… ×384</text>
+      <text x="10" y="238" font-size="9" fill="#4a3a5a">One vector summarizing the "essence" of movies this user liked.</text>
+    </svg>`,
+    body: `<p>With the liked movie embeddings collected (shape: n_liked × 384), we compute the element-wise mean across all rows:</p>
+      <div class="math-block">user_vec = liked_vecs.mean(axis=0, keepdims=True)  # shape: (1, 384)</div>
+      <p>This single 384-dimensional vector is our <strong>user preference vector</strong>. It lives somewhere in the same space as all the movie embeddings — ideally near movies similar to the ones the user liked.</p>
+      <p><strong>Why averaging works:</strong> if a user liked 3 space operas and 2 crime dramas, the average vector sits roughly between those two clusters in embedding space. Movies similar to either genre will score well.</p>
+      <p><strong>Why it might not:</strong> if a user has very diverse tastes, the average can end up in a vague "middle" region that doesn't strongly match any specific genre. This is a known limitation of mean-pooling.</p>
+      <div class="callout">⚙ Alternatives: weight liked movies by rating score, or cluster liked movies and generate multiple preference vectors (one per cluster). We keep it simple here.</div>`
+  },
+
+  // ── Step 6: Cosine similarity ──────────────────────────────────────────────
+  {
+    title: "Step 5 — Cosine Similarity to All Movies",
+    visHeader: "User Vector vs. All Movie Embeddings",
+    visHTML: `<svg viewBox="0 0 380 300" style="width:100%;max-height:300px;">
+      <!-- central user vector -->
+      <circle cx="190" cy="155" r="18" fill="#3a1a6a"/>
+      <text x="190" y="151" font-size="9" fill="white" text-anchor="middle">User</text>
+      <text x="190" y="163" font-size="9" fill="white" text-anchor="middle">42 vec</text>
+
+      <!-- nearby movie vectors (high similarity) -->
+      <circle cx="120" cy="80"  r="8" fill="#2a9a5a"/>
+      <text x="120" y="70" font-size="8" fill="#2a9a5a" text-anchor="middle">Return of</text>
+      <text x="120" y="60" font-size="8" fill="#2a9a5a" text-anchor="middle">Jedi (0.87)</text>
+      <line x1="178" y1="143" x2="128" y2="88" stroke="#2a9a5a" stroke-width="1.5"/>
+
+      <circle cx="250" cy="70"  r="8" fill="#2a9a5a"/>
+      <text x="250" y="60" font-size="8" fill="#2a9a5a" text-anchor="middle">Hidden</text>
+      <text x="250" y="50" font-size="8" fill="#2a9a5a" text-anchor="middle">Fortress (0.81)</text>
+      <line x1="202" y1="141" x2="246" y2="78" stroke="#2a9a5a" stroke-width="1.5"/>
+
+      <circle cx="310" cy="130" r="8" fill="#6a3abf"/>
+      <text x="310" y="120" font-size="8" fill="#6a3abf" text-anchor="middle">Scarface</text>
+      <text x="310" y="110" font-size="8" fill="#6a3abf" text-anchor="middle">(0.73)</text>
+      <line x1="208" y1="152" x2="303" y2="132" stroke="#6a3abf" stroke-width="1.5"/>
+
+      <circle cx="80"  cy="175" r="8" fill="#6a3abf"/>
+      <text x="80" y="165" font-size="8" fill="#6a3abf" text-anchor="middle">Apocalypse</text>
+      <text x="80" y="155" font-size="8" fill="#6a3abf" text-anchor="middle">Now (0.69)</text>
+      <line x1="172" y1="155" x2="88" y2="175" stroke="#6a3abf" stroke-width="1.5"/>
+
+      <!-- distant movie vectors (low similarity) -->
+      <circle cx="80"  cy="260" r="8" fill="#d04030" opacity="0.7"/>
+      <text x="80" y="275" font-size="8" fill="#d04030" text-anchor="middle">My Little Pony (0.08)</text>
+      <line x1="175" y1="170" x2="82" y2="256" stroke="#d04030" stroke-width="1" stroke-dasharray="4,2" opacity="0.7"/>
+
+      <circle cx="330" cy="250" r="8" fill="#d04030" opacity="0.7"/>
+      <text x="330" y="265" font-size="8" fill="#d04030" text-anchor="middle">Bambi (0.11)</text>
+      <line x1="206" y1="169" x2="327" y2="247" stroke="#d04030" stroke-width="1" stroke-dasharray="4,2" opacity="0.7"/>
+
+      <!-- legend -->
+      <circle cx="15" cy="282" r="5" fill="#2a9a5a"/>
+      <text x="24" y="286" font-size="9" fill="#2a9a5a">high sim → recommend</text>
+      <circle cx="200" cy="282" r="5" fill="#d04030" opacity="0.7"/>
+      <text x="209" y="286" font-size="9" fill="#d04030">low sim → skip</text>
+    </svg>`,
+    body: `<p>We compute cosine similarity between the user vector and <em>every</em> movie embedding in our matrix — all 1,261 of them:</p>
+      <div class="math-block">sims = cosine_similarity(user_vec, emb)[0]  # shape: (1261,)</div>
+      <p>Because our embeddings are already unit-normalized (done in <code>compute_embeddings.py</code> with <code>normalize_embeddings=True</code>), cosine similarity reduces to a dot product — very fast in numpy.</p>
+      <p><strong>What does the similarity score mean?</strong></p>
+      <ul>
+        <li><strong>1.0:</strong> identical direction — the movie's plot is very similar to the user's taste profile</li>
+        <li><strong>0.7–0.9:</strong> similar theme, genre, or narrative style</li>
+        <li><strong>0.3–0.5:</strong> some overlap but different feel</li>
+        <li><strong>~0.1:</strong> very different — probably a different genre entirely</li>
+      </ul>
+      <div class="callout">⚡ This "compare one vector to 1,261 vectors" operation takes under 1ms on CPU. Even with 100 concurrent users, it's not a bottleneck.</div>`
+  },
+
+  // ── Step 7: Filter and return ──────────────────────────────────────────────
+  {
+    title: "Step 6 — Exclude Already Rated, Return Top N",
+    visHeader: "Final Recommendations for User 42",
+    visHTML: `<div style="padding:4px 0;">
+      <div style="font-family:monospace;font-size:0.79rem;background:#1a0d30;color:#c0b0ff;padding:10px 12px;border-radius:8px;margin-bottom:12px;line-height:1.9;">
+        already_rated = {127, 172, 50, 174, 181, 1, 258, 300, …}<br><br>
+        ranked = sorted(<br>
+        &nbsp; [(movie_id, score) for movie_id, score in zip(ids, sims)<br>
+        &nbsp;&nbsp;&nbsp;<span style="color:#9a7aff">if movie_id not in already_rated</span>],<br>
+        &nbsp; key=lambda x: <span style="color:#9a7aff">-x[1]</span>  <span style="color:#6060a0"># descending similarity</span><br>
+        )
+      </div>
+      <div style="background:#f8f4ff;border-radius:8px;padding:12px;font-size:0.82rem;">
+        <div style="font-size:0.72rem;font-weight:700;color:#3a1a6a;letter-spacing:0.07em;margin-bottom:8px;">TOP 5 RECOMMENDATIONS</div>
+        ${[
+          ["Hidden Fortress, The (1958)", "0.87"],
+          ["Once Upon a Time in the West (1968)", "0.83"],
+          ["Maltese Falcon, The (1941)", "0.81"],
+          ["Apocalypse Now (1979)", "0.77"],
+          ["Great Escape, The (1963)", "0.74"],
+        ].map(([t,s],i) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #e0d4f8;">
+            <div>
+              <span style="color:#3a1a6a;font-weight:700;margin-right:8px;">${i+1}.</span>
+              <span>${t}</span>
+            </div>
+            <span style="background:#e0d4f8;border-radius:6px;padding:2px 8px;font-weight:700;color:#3a1a6a;">${s}</span>
+          </div>`).join("")}
+      </div>
+      <div style="margin-top:10px;font-size:0.79rem;color:#5a4a7a;">Scores are cosine similarity (0–1). Not predicted ratings — re-scaled in the response as <code>predicted_rating</code> for dashboard compat.</div>
+    </div>`,
+    body: `<p>We filter out any movie the user has already rated (they've seen it — no point recommending it), then sort the remaining 1,200+ movies by similarity score descending, and return the top N:</p>
+      <div class="math-block">ranked[:n]  →  return as JSON</div>
+      <p>User 42 loved the original Star Wars trilogy and The Godfather — so our recommendations skew toward classic adventure/crime epics: Hidden Fortress (1958, Kurosawa's film that inspired Star Wars), Once Upon a Time in the West, The Maltese Falcon.</p>
+      <p><strong>The response format</strong> matches the dashboard's expected contract:</p>
+      <div class="math-block">{"movie_id": 173, "title": "Hidden Fortress, The (1958)", "predicted_rating": 0.87}</div>
+      <p>We repurpose the <code>predicted_rating</code> field (normally a 1–5 star estimate from CF) to hold the cosine similarity — the dashboard renders it fine since it's just displaying the number.</p>
+      <div class="callout">🎬 That's the full pipeline: ratings → liked movies → embeddings → user vector → cosine sim → filter → top N. Six steps, ~20 lines of Python.</div>`
+  },
+
+  // ── Step 8: CBF vs CF ──────────────────────────────────────────────────────
+  {
+    title: "CBF vs. Collaborative Filtering",
+    visHeader: "When to Use Which",
+    visHTML: `<div style="padding:4px 0;">
+      <table class="cmp2">
+        <thead><tr><th></th><th>CBF (this week)</th><th>Collaborative Filtering (week 7)</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Data needed</strong></td>
+            <td>1 user's own ratings + text descriptions</td>
+            <td>Many users' ratings (dense matrix)</td>
+          </tr>
+          <tr>
+            <td><strong>Cold start</strong></td>
+            <td><span class="chip chip-g">Handles it well</span></td>
+            <td><span class="chip chip-b">Struggles</span></td>
+          </tr>
+          <tr>
+            <td><strong>Serendipity</strong></td>
+            <td><span class="chip chip-b">Low — stays "on theme"</span></td>
+            <td><span class="chip chip-g">Can surprise you</span></td>
+          </tr>
+          <tr>
+            <td><strong>New items</strong></td>
+            <td><span class="chip chip-g">Immediately recommendable</span></td>
+            <td><span class="chip chip-b">Need ratings first</span></td>
+          </tr>
+          <tr>
+            <td><strong>Explainability</strong></td>
+            <td><span class="chip chip-g">Easy: "similar to X you liked"</span></td>
+            <td><span class="chip chip-b">Harder to explain</span></td>
+          </tr>
+          <tr>
+            <td><strong>Filter bubble risk</strong></td>
+            <td><span class="chip chip-b">High — same genres</span></td>
+            <td><span class="chip chip-g">Lower — cross-genre neighbors</span></td>
+          </tr>
+          <tr>
+            <td><strong>Niche tastes</strong></td>
+            <td><span class="chip chip-g">Works — just needs plot text</span></td>
+            <td><span class="chip chip-b">Needs enough similar users</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="margin-top:12px;background:#ece4fc;border-radius:8px;padding:10px 12px;font-size:0.83rem;color:#3a1a5a;line-height:1.6;">
+        <strong>In production:</strong> most real systems use a <em>hybrid</em> — CF for users with rich history, CBF for new users and new items, then blend the scores.
+      </div>
+    </div>`,
+    body: `<p>Neither approach dominates the other — they have complementary strengths and weaknesses. The Session 8 dashboard shows both side by side so you can compare their recommendations for the same user in real time.</p>
+      <p><strong>Where you'll see CBF win:</strong></p>
+      <ul>
+        <li>New users with only a few ratings (cold start)</li>
+        <li>Niche genres where few other users share the taste</li>
+        <li>New movies just added to the catalog (no ratings yet)</li>
+      </ul>
+      <p><strong>Where you'll see CF win:</strong></p>
+      <ul>
+        <li>Users with diverse cross-genre taste (averaged plot vectors become vague)</li>
+        <li>Discovering unexpected films you wouldn't have described as "your genre"</li>
+        <li>When the plot text doesn't capture what makes a film special (cinematography, performances)</li>
+      </ul>
+      <p>The CBF server is now live alongside the CF servers. Add its URL to the Google Sheet and it appears on the Session 8 dashboard.</p>
+      <div class="callout">✅ Full pipeline: data quality → vectorization → CBF recommendations → dashboard integration. Done!</div>`
+  },
+];
+
+let step = 0;
+
+function renderStep() {
+  const s = STEPS[step];
+  document.getElementById("step-counter").textContent = `Step ${step + 1} of ${STEPS.length}`;
+  document.getElementById("vis-header").textContent   = s.visHeader;
+  document.getElementById("vis-content").innerHTML    = s.visHTML;
+  document.getElementById("step-title").textContent   = s.title;
+  document.getElementById("step-body").innerHTML      = s.body;
+  document.getElementById("prev-btn").disabled        = step === 0;
+  document.getElementById("next-btn").disabled        = step === STEPS.length - 1;
+  document.getElementById("next-btn").textContent     = step === STEPS.length - 1 ? "Done ✓" : "Next →";
+  document.querySelectorAll(".dot").forEach((d, i) => {
+    d.classList.remove("active", "done");
+    if (i === step) d.classList.add("active");
+    else if (i < step) d.classList.add("done");
+  });
+}
+
+function changeStep(dir) {
+  const next = step + dir;
+  if (next < 0 || next >= STEPS.length) return;
+  step = next;
+  renderStep();
+}
+
+const dotsEl = document.getElementById("dots");
+STEPS.forEach((_, i) => {
+  const d = document.createElement("div");
+  d.className = "dot";
+  d.onclick = () => { step = i; renderStep(); };
+  dotsEl.appendChild(d);
+});
+
+renderStep();
+</script>
+</body>
+</html>

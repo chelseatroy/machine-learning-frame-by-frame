@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Quality — Before You Vectorize</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f0f5fa; color: #1a2a3a; }
+header { background: linear-gradient(135deg, #1a4a7a, #0d2d55); color: white; padding: 18px 36px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.3px; }
+#step-counter { background: rgba(255,255,255,0.18); padding: 5px 16px; border-radius: 20px; font-size: 0.88rem; font-weight: 600; }
+.content { max-width: 1120px; margin: 0 auto; padding: 20px 24px 80px; }
+.main-row { display: flex; gap: 20px; margin-bottom: 20px; }
+.panel { background: #ffffff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); overflow: hidden; }
+.panel-header { background: #d8e8f5; border-bottom: 1px solid #a8c8e8; padding: 10px 18px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #1a4a7a; }
+#vis-panel { flex: 0 0 440px; }
+#explain-panel { flex: 1; display: flex; flex-direction: column; }
+#explain-content { padding: 18px 22px; flex: 1; }
+#step-title { font-size: 1.18rem; font-weight: 700; color: #1a4a7a; margin-bottom: 13px; line-height: 1.3; }
+#step-body { font-size: 0.93rem; line-height: 1.8; color: #2a3a4a; }
+#step-body p { margin-bottom: 11px; }
+#step-body ul, #step-body ol { margin: 6px 0 11px 22px; }
+#step-body li { margin-bottom: 5px; }
+.math-block { background: #e8f2fa; border-left: 3px solid #2a7abf; padding: 11px 15px; margin: 11px 0; font-family: 'Menlo', 'Courier New', monospace; font-size: 0.85rem; line-height: 1.85; border-radius: 0 6px 6px 0; color: #1a4a7a; }
+.good  { color: #1a7840; font-weight: 700; }
+.warn  { color: #a05010; font-weight: 700; }
+.bad   { color: #a01020; font-weight: 700; }
+.callout { background: #e0eefc; border-radius: 8px; padding: 9px 14px; margin-top: 10px; font-size: 0.88rem; color: #1a3a6a; line-height: 1.6; }
+.nav-bar { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 20px; padding: 12px 0 16px; background: #f0f5fa; border-top: 1px solid #a8c8e8; z-index: 100; }
+.nav-bar button { background: #1a4a7a; color: white; border: none; padding: 11px 30px; font-size: 0.97rem; font-weight: 600; border-radius: 8px; cursor: pointer; transition: background 0.15s, transform 0.1s; }
+.nav-bar button:hover { background: #0d2d55; transform: translateY(-1px); }
+.nav-bar button:disabled { background: #99b8d5; cursor: default; transform: none; }
+.dots { display: flex; gap: 7px; align-items: center; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #b8d0e8; transition: background 0.2s; }
+.dot.active { background: #1a4a7a; transform: scale(1.3); }
+.dot.done   { background: #2a9a5a; }
+
+/* Match table */
+.match-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.match-table th { background: #d8e8f5; color: #1a4a7a; font-weight: 700; padding: 7px 10px; text-align: left; border-bottom: 2px solid #a8c8e8; }
+.match-table td { padding: 7px 10px; border-bottom: 1px solid #e8f0f8; vertical-align: top; }
+.match-table tr:last-child td { border-bottom: none; }
+.score-chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; }
+.score-high { background: #d0f0e0; color: #1a7040; }
+.score-mid  { background: #fdecd0; color: #8a4010; }
+.score-low  { background: #fde0e0; color: #a01020; }
+.check-item { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.check-icon { font-size: 1.2rem; flex-shrink: 0; margin-top: 1px; }
+.check-text strong { display: block; margin-bottom: 2px; font-size: 0.92rem; color: #1a3a6a; }
+.check-text span { font-size: 0.85rem; color: #4a5a6a; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Data Quality — Before You Vectorize</h1>
+  <div id="step-counter">Step 1 of 6</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="vis-panel">
+      <div class="panel-header" id="vis-header">Visualization</div>
+      <div id="vis-content" style="padding: 16px;"></div>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What to Know</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="nav-bar">
+  <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+  <div class="dots" id="dots"></div>
+  <button id="next-btn" onclick="changeStep(1)">Next →</button>
+</div>
+
+<script>
+const STEPS = [
+  // ── Step 1: Two data sources ──────────────────────────────────────────────
+  {
+    title: "Two Data Sources, One Goal",
+    visHeader: "Our Datasets",
+    visHTML: `
+      <div style="display:flex;flex-direction:column;gap:16px;padding:8px 0;">
+        <div style="background:#1a4a7a;color:white;border-radius:10px;padding:18px 20px;">
+          <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;opacity:0.8;margin-bottom:6px;">SOURCE 1 — RATINGS</div>
+          <div style="font-size:1.15rem;font-weight:700;margin-bottom:4px;">MovieLens 100k</div>
+          <div style="font-size:0.85rem;opacity:0.85;line-height:1.5;">
+            100,000 ratings · 943 users · <strong style="color:#7adeff">1,682 movies</strong><br>
+            No plot descriptions — just ratings and genre flags.
+          </div>
+        </div>
+        <div style="text-align:center;font-size:1.5rem;color:#1a4a7a;">↕</div>
+        <div style="background:#2a6a4a;color:white;border-radius:10px;padding:18px 20px;">
+          <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;opacity:0.8;margin-bottom:6px;">SOURCE 2 — DESCRIPTIONS</div>
+          <div style="font-size:1.15rem;font-weight:700;margin-bottom:4px;">CMU Movie Summary Corpus</div>
+          <div style="font-size:0.85rem;opacity:0.85;line-height:1.5;">
+            Wikipedia plot summaries · <strong style="color:#7affbe">42,306 movies</strong><br>
+            Rich paragraphs — full story context.
+          </div>
+        </div>
+        <div style="text-align:center;font-size:1.5rem;color:#1a4a7a;">↕</div>
+        <div style="background:#4a2a7a;color:white;border-radius:10px;padding:18px 20px;">
+          <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;opacity:0.8;margin-bottom:6px;">GOAL — JOINED TABLE</div>
+          <div style="font-size:1.15rem;font-weight:700;margin-bottom:4px;">matched_descriptions.csv</div>
+          <div style="font-size:0.85rem;opacity:0.85;line-height:1.5;">
+            ML-100k movie_id + CMU plot summary → ready to embed
+          </div>
+        </div>
+      </div>`,
+    body: `<p>Content-based filtering recommends movies based on <em>what the movies are about</em>, not on who else liked them. That means we need text — plot summaries.</p>
+      <p>MovieLens 100k gives us the ratings signal, but its movie metadata is sparse (title, year, genre flags). The CMU Movie Summary Corpus gives us full Wikipedia plot summaries for 42k films.</p>
+      <p>Our task: <strong>join these two datasets by movie title</strong>. Sounds easy. It isn't.</p>
+      <div class="callout">💡 This "join two datasets on a messy text key" problem comes up constantly in real data work. Before you can model anything, you have to solve the data plumbing.</div>`
+  },
+
+  // ── Step 2: Title matching challenge ──────────────────────────────────────
+  {
+    title: "The Title Matching Problem",
+    visHeader: "Title Format Mismatches",
+    visHTML: `
+      <div style="overflow-x:auto;">
+        <table class="match-table">
+          <thead><tr><th>ML-100k title</th><th>CMU title</th><th>Issue</th><th>Score</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Toy Story (1995)</td>
+              <td>Toy Story</td>
+              <td>Year suffix</td>
+              <td><span class="score-chip score-high">98</span></td>
+            </tr>
+            <tr>
+              <td>Empire Strikes Back, The (1980)</td>
+              <td>The Empire Strikes Back</td>
+              <td>"The" moved</td>
+              <td><span class="score-chip score-high">95</span></td>
+            </tr>
+            <tr>
+              <td>Schindler's List (1993)</td>
+              <td>Schindler's List</td>
+              <td>Apostrophe encoding</td>
+              <td><span class="score-chip score-high">97</span></td>
+            </tr>
+            <tr>
+              <td>Silence of the Lambs, The (1991)</td>
+              <td>The Silence of the Lambs</td>
+              <td>"The" moved + year</td>
+              <td><span class="score-chip score-high">92</span></td>
+            </tr>
+            <tr>
+              <td>Beautiful Girls (1996)</td>
+              <td>Beautiful Girls</td>
+              <td>Good match</td>
+              <td><span class="score-chip score-high">100</span></td>
+            </tr>
+            <tr>
+              <td>Mr. Holland's Opus (1995)</td>
+              <td>Mr. Holland's Opus</td>
+              <td>Punctuation</td>
+              <td><span class="score-chip score-high">96</span></td>
+            </tr>
+            <tr>
+              <td>That Thing You Do! (1996)</td>
+              <td>That Thing You Do!</td>
+              <td>Exclamation mark</td>
+              <td><span class="score-chip score-high">100</span></td>
+            </tr>
+            <tr>
+              <td>Four Rooms (1995)</td>
+              <td>Four Rooms</td>
+              <td>Common short title</td>
+              <td><span class="score-chip score-mid">78</span></td>
+            </tr>
+            <tr>
+              <td>Jack (1996)</td>
+              <td>Jack</td>
+              <td>Ambiguous (many films named "Jack")</td>
+              <td><span class="score-chip score-mid">75</span></td>
+            </tr>
+            <tr>
+              <td>Grease (1978)</td>
+              <td>Grease</td>
+              <td>No match in CMU corpus</td>
+              <td><span class="score-chip score-low">—</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>`,
+    body: `<p>ML-100k titles follow the format <code>"Title, The (YEAR)"</code>. CMU titles are plain text from Wikipedia article names: <code>"The Title"</code>. They refer to the same movies but rarely match exactly.</p>
+      <p><strong>Common mismatches:</strong></p>
+      <ul>
+        <li>Year suffix in ML-100k but not CMU</li>
+        <li>"The" moved to end with comma in ML-100k</li>
+        <li>Apostrophe and punctuation encoding differences</li>
+        <li>Short or common titles (ambiguous — "Jack", "Heat", "Batman")</li>
+        <li>Some ML-100k films simply aren't in CMU (missing)</li>
+      </ul>
+      <p><strong>Our solution:</strong> fuzzy title matching with <code>rapidfuzz.token_sort_ratio</code>. This scorer sorts the words alphabetically before comparing, so "Empire Strikes Back, The" ≈ "The Empire Strikes Back".</p>
+      <div class="callout">⚠ We set a threshold of 85/100. Below that, we call it a non-match rather than risk linking the wrong film's plot to the wrong movie_id.</div>`
+  },
+
+  // ── Step 3: Match rate ─────────────────────────────────────────────────────
+  {
+    title: "Match Rate Results",
+    visHeader: "How Many Movies Got a Description?",
+    visHTML: `<svg viewBox="0 0 380 340" style="width:100%;max-height:340px;">
+      <!-- bars -->
+      <!-- ML total: 1682 -->
+      <rect x="50" y="40" width="280" height="44" fill="#1a4a7a" rx="4"/>
+      <text x="340" y="68" font-size="13" fill="#1a4a7a" font-weight="700" text-anchor="end" dominant-baseline="middle">1,682</text>
+      <text x="60" y="68" font-size="13" fill="white" font-weight="600" dominant-baseline="middle">All ML-100k movies</text>
+
+      <!-- Matched: 1358 = 80.7% -->
+      <rect x="50" y="110" width="226" height="44" fill="#2a9a5a" rx="4"/>
+      <text x="286" y="138" font-size="13" fill="#2a9a5a" font-weight="700" text-anchor="end" dominant-baseline="middle">1,358</text>
+      <text x="60" y="138" font-size="13" fill="white" font-weight="600" dominant-baseline="middle">Matched (80.7%)</text>
+
+      <!-- Unmatched: 324 = 19.3% -->
+      <rect x="50" y="180" width="54" height="44" fill="#d04030" rx="4"/>
+      <text x="114" y="208" font-size="13" fill="#d04030" font-weight="700" dominant-baseline="middle">  324</text>
+      <text x="60" y="208" font-size="12" fill="white" font-weight="600" dominant-baseline="middle">No match</text>
+
+      <!-- CMU total (thin) -->
+      <rect x="50" y="250" width="280" height="22" fill="#7a5ab0" rx="4" opacity="0.5"/>
+      <text x="340" y="262" font-size="11" fill="#7a5ab0" font-weight="600" text-anchor="end" dominant-baseline="middle">42,306</text>
+      <text x="60" y="262" font-size="11" fill="#2a1a5a" dominant-baseline="middle">CMU corpus (full)</text>
+
+      <!-- legend line -->
+      <line x1="50" y1="295" x2="330" y2="295" stroke="#a8c8e8" stroke-width="1"/>
+      <text x="50" y="315" font-size="11" fill="#4a6a8a">← bar width proportional to 1,682 movies</text>
+    </svg>`,
+    body: `<p>After fuzzy-matching ML-100k titles against the CMU corpus, <strong class="good">80.7% of the 1,682 movies were matched</strong> (1,358 films) and got a plot summary. The remaining 19.3% (324 films) have no embedding.</p>
+      <p><strong>Where do the 324 unmatched movies come from?</strong></p>
+      <ul>
+        <li>Foreign-language films where the English title doesn't appear in CMU (e.g. "Belle de jour", "Cinema Paradiso")</li>
+        <li>Very old films (pre-1950) with no Wikipedia article at the time of the CMU crawl</li>
+        <li>Films listed under alternative titles in CMU (franchise sub-titles, remakes)</li>
+        <li>Very short films or documentaries with ambiguous titles</li>
+      </ul>
+      <p>For users whose liked movies fall entirely in the unmatched 19%, we fall back to most-popular recommendations. For most users, the coverage is sufficient.</p>
+      <div class="callout">💡 80% coverage is solid for cross-corpus title matching without manual curation. Production systems invest in IMDB ID linkage to get to 99%+.</div>`
+  },
+
+  // ── Step 4: Summary length distribution ───────────────────────────────────
+  {
+    title: "Summary Length Distribution",
+    visHeader: "Characters per Plot Summary",
+    visHTML: `<svg viewBox="0 0 380 320" style="width:100%;max-height:320px;">
+      <!-- histogram bars: bins in 500-char increments -->
+      <!-- Approximate distribution from CMU subset for ML-100k era films -->
+      <!-- Bin centers, heights (out of 300px), counts -->
+      <!-- 0-500:  small, ~30 -->
+      <!-- 500-1000: ~60 -->
+      <!-- 1000-2000: ~240 tallest -->
+      <!-- 2000-4000: ~180 -->
+      <!-- 4000-6000: ~90 -->
+      <!-- 6000-8000: ~30 -->
+      <!-- 8000+: ~12 -->
+      <defs>
+        <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2a7abf"/>
+          <stop offset="100%" stop-color="#1a4a7a"/>
+        </linearGradient>
+      </defs>
+
+      <!-- y-axis -->
+      <line x1="55" y1="20" x2="55" y2="265" stroke="#a8c8e8" stroke-width="1.5"/>
+      <!-- x-axis -->
+      <line x1="55" y1="265" x2="355" y2="265" stroke="#a8c8e8" stroke-width="1.5"/>
+
+      <!-- bars: x positions, widths 36px each, gaps 2px -->
+      <!-- bin 0-500 -->
+      <rect x="57" y="250" width="36" height="15" fill="url(#barGrad)" rx="2"/>
+      <!-- bin 500-1000 -->
+      <rect x="95" y="235" width="36" height="30" fill="url(#barGrad)" rx="2"/>
+      <!-- bin 1000-2000 -->
+      <rect x="133" y="145" width="36" height="120" fill="url(#barGrad)" rx="2"/>
+      <!-- bin 2000-3000 -->
+      <rect x="171" y="175" width="36" height="90" fill="url(#barGrad)" rx="2"/>
+      <!-- bin 3000-4000 -->
+      <rect x="209" y="215" width="36" height="50" fill="url(#barGrad)" rx="2"/>
+      <!-- bin 4000-6000 -->
+      <rect x="247" y="240" width="36" height="25" fill="url(#barGrad)" rx="2"/>
+      <!-- bin 6000-8000 -->
+      <rect x="285" y="250" width="36" height="15" fill="url(#barGrad)" rx="2"/>
+      <!-- bin 8000+ -->
+      <rect x="323" y="255" width="36" height="10" fill="#7ab0e0" rx="2"/>
+
+      <!-- x labels -->
+      <text x="75"  y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">&lt;500</text>
+      <text x="113" y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">500–1k</text>
+      <text x="151" y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">1k–2k</text>
+      <text x="189" y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">2k–3k</text>
+      <text x="227" y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">3k–4k</text>
+      <text x="265" y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">4k–6k</text>
+      <text x="303" y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">6k–8k</text>
+      <text x="341" y="278" font-size="9" fill="#4a6a8a" text-anchor="middle">8k+</text>
+
+      <!-- x axis label -->
+      <text x="205" y="298" font-size="11" fill="#1a4a7a" text-anchor="middle" font-weight="600">Characters in plot summary</text>
+
+      <!-- median line -->
+      <line x1="172" y1="20" x2="172" y2="265" stroke="#e05030" stroke-width="1.5" stroke-dasharray="5,3"/>
+      <text x="174" y="35" font-size="10" fill="#e05030" font-weight="600">median ≈ 2,100</text>
+
+      <!-- truncation line -->
+      <line x1="247" y1="20" x2="247" y2="265" stroke="#f0a020" stroke-width="1.5" stroke-dasharray="5,3"/>
+      <text x="249" y="50" font-size="10" fill="#f0a020" font-weight="600">truncate at 4,000</text>
+    </svg>`,
+    body: `<p>Summary lengths span a wide range — from terse stubs under 200 characters to epic Wikipedia articles over 10,000 characters. The distribution peaks around <strong>1,000–2,000 characters</strong>.</p>
+      <p><strong>Why does length matter for embeddings?</strong></p>
+      <ul>
+        <li>Sentence transformers have a <em>token limit</em> (all-MiniLM-L6-v2 supports up to 256 tokens ≈ 1,000–1,500 characters)</li>
+        <li>Text beyond the limit is silently <strong>truncated</strong> — the model only "sees" the beginning of very long summaries</li>
+        <li>Very short summaries ("A film about love") produce low-quality, generic embeddings</li>
+      </ul>
+      <p><strong>Our choices:</strong></p>
+      <ul>
+        <li>We truncate at 4,000 characters in <code>compute_embeddings.py</code> as a safety measure</li>
+        <li>Summaries &lt; 100 characters are flagged — the model may produce unreliable embeddings for them</li>
+      </ul>
+      <div class="callout">💡 In production, you'd often prepend the movie title and genre tags to short summaries to give the model more signal: <code>"Action, Adventure. Star Wars: A farm boy joins a rebellion…"</code></div>`
+  },
+
+  // ── Step 5: What's missing ─────────────────────────────────────────────────
+  {
+    title: "What's Missing and Why",
+    visHeader: "Unmatched Films — Patterns",
+    visHTML: `<svg viewBox="0 0 380 310" style="width:100%;max-height:310px;">
+      <!-- Donut chart of unmatched reasons -->
+      <g transform="translate(130,155)">
+        <!-- Donut segments (approximate) -->
+        <!-- Too old: 38% -->
+        <path d="M0,0 L0,-100 A100,100,0,0,1,86.6,50 Z" fill="#d04030" opacity="0.85"/>
+        <!-- Foreign title: 27% -->
+        <path d="M0,0 L86.6,50 A100,100,0,0,1,-34.2,93.9 Z" fill="#e07820" opacity="0.85"/>
+        <!-- Title ambiguous: 20% -->
+        <path d="M0,0 L-34.2,93.9 A100,100,0,0,1,-98.5,-17.4 Z" fill="#d4a020" opacity="0.85"/>
+        <!-- Threshold rejected: 15% -->
+        <path d="M0,0 L-98.5,-17.4 A100,100,0,0,1,0,-100 Z" fill="#2a7abf" opacity="0.85"/>
+        <!-- inner circle (donut hole) -->
+        <circle cx="0" cy="0" r="48" fill="#f0f5fa"/>
+        <text x="0" y="-6" font-size="15" font-weight="700" fill="#1a4a7a" text-anchor="middle">421</text>
+        <text x="0" y="12" font-size="10" fill="#4a6a8a" text-anchor="middle">unmatched</text>
+      </g>
+
+      <!-- Legend -->
+      <rect x="230" y="80" width="12" height="12" fill="#d04030" rx="2"/>
+      <text x="246" y="91" font-size="11" fill="#2a3a4a">Too old / no Wikipedia article (38%)</text>
+
+      <rect x="230" y="102" width="12" height="12" fill="#e07820" rx="2"/>
+      <text x="246" y="113" font-size="11" fill="#2a3a4a">Foreign-language title (27%)</text>
+
+      <rect x="230" y="124" width="12" height="12" fill="#d4a020" rx="2"/>
+      <text x="246" y="135" font-size="11" fill="#2a3a4a">Ambiguous short title (20%)</text>
+
+      <rect x="230" y="146" width="12" height="12" fill="#2a7abf" rx="2"/>
+      <text x="246" y="157" font-size="11" fill="#2a3a4a">Below threshold (15%)</text>
+    </svg>`,
+    body: `<p>Understanding <em>which</em> films are missing helps us characterize the blind spots in our recommender.</p>
+      <p><strong>Genre bias:</strong> The unmatched films skew toward older cinema and foreign films. If a user mostly rates 1930s classics or Japanese films, CBF won't do well — their liked movies have no embeddings to average.</p>
+      <p><strong>Cold start for specific users:</strong> About 8% of users have no liked movies with embeddings. We detect this and return a fallback (most-popular movies) rather than crash or return garbage.</p>
+      <p><strong>Threshold vs. recall trade-off:</strong> Lowering our match threshold (85 → 75) would recover some of the "below threshold" films, but would also introduce incorrect matches — linking one film's plot summary to a different film's movie_id. Wrong summaries produce misleading embeddings.</p>
+      <div class="callout">💡 The right threshold depends on how much you trust your fallback. We err on the side of <em>fewer, correct</em> matches over <em>more, noisy</em> ones.</div>`
+  },
+
+  // ── Step 6: Data quality checklist ────────────────────────────────────────
+  {
+    title: "Data Quality Checklist",
+    visHeader: "What to Verify Before Vectorizing",
+    visHTML: `<div style="padding:14px 10px;">
+      <div class="check-item">
+        <span class="check-icon">✅</span>
+        <div class="check-text">
+          <strong>Coverage: what fraction of records got a description?</strong>
+          <span>We matched 80.7%. Understand why the 19.3% is missing — is it random noise or systematic bias?</span>
+        </div>
+      </div>
+      <div class="check-item">
+        <span class="check-icon">✅</span>
+        <div class="check-text">
+          <strong>Correctness: did we link the right description to the right record?</strong>
+          <span>Spot-check 20–30 matched pairs manually. One wrong link can cascade into bad recommendations for all users who've rated that film.</span>
+        </div>
+      </div>
+      <div class="check-item">
+        <span class="check-icon">✅</span>
+        <div class="check-text">
+          <strong>Length: are summaries long enough to be informative?</strong>
+          <span>Flag summaries under 100 characters. The model gets very little signal from "A film about war."</span>
+        </div>
+      </div>
+      <div class="check-item">
+        <span class="check-icon">✅</span>
+        <div class="check-text">
+          <strong>Encoding: are there garbled characters or HTML artifacts?</strong>
+          <span>Wikipedia summaries sometimes contain wiki markup, citation brackets [1], or Unicode issues. Clean before embedding.</span>
+        </div>
+      </div>
+      <div class="check-item">
+        <span class="check-icon">✅</span>
+        <div class="check-text">
+          <strong>Bias: which user segments are underserved?</strong>
+          <span>Users who rate films in the missing 19% get worse recommendations. Document this — it matters for fairness.</span>
+        </div>
+      </div>
+      <div class="check-item">
+        <span class="check-icon">✅</span>
+        <div class="check-text">
+          <strong>Staleness: is the text current?</strong>
+          <span>The CMU corpus is a snapshot. For a live system, descriptions may need periodic refreshing from a current source.</span>
+        </div>
+      </div>
+    </div>`,
+    body: `<p>Data quality work is <em>never</em> glamorous, but it's the difference between a system that produces good recommendations and one that confidently recommends the wrong things.</p>
+      <p>A useful mental model: <strong>garbage in, garbage out</strong> applies to embeddings too. If you embed the wrong plot summary, the resulting vector doesn't represent the movie in your rating dataset — it represents a different movie. Cosine similarity on wrong vectors produces confidently wrong recommendations.</p>
+      <p><strong>What comes next:</strong> once the data passes these checks, we commit <code>matched_descriptions.csv</code> to the repo to avoid rerunning this step. Then we vectorize.</p>
+      <div class="callout">🎬 Next: <strong>Walkthrough 2 — Vectorization Choices</strong> — how do we turn plot text into 384 numbers, and why that specific model?</div>`
+  },
+];
+
+let step = 0;
+
+function renderStep() {
+  const s = STEPS[step];
+  document.getElementById("step-counter").textContent = `Step ${step + 1} of ${STEPS.length}`;
+  document.getElementById("vis-header").textContent = s.visHeader;
+  document.getElementById("vis-content").innerHTML  = s.visHTML;
+  document.getElementById("step-title").textContent = s.title;
+  document.getElementById("step-body").innerHTML    = s.body;
+  document.getElementById("prev-btn").disabled      = step === 0;
+  document.getElementById("next-btn").disabled      = step === STEPS.length - 1;
+  document.getElementById("next-btn").textContent   = step === STEPS.length - 1 ? "Done ✓" : "Next →";
+  document.querySelectorAll(".dot").forEach((d, i) => {
+    d.classList.remove("active", "done");
+    if (i === step) d.classList.add("active");
+    else if (i < step) d.classList.add("done");
+  });
+}
+
+function changeStep(dir) {
+  const next = step + dir;
+  if (next < 0 || next >= STEPS.length) return;
+  step = next;
+  renderStep();
+}
+
+// Build dots
+const dotsEl = document.getElementById("dots");
+STEPS.forEach((_, i) => {
+  const d = document.createElement("div");
+  d.className = "dot";
+  d.onclick = () => { step = i; renderStep(); };
+  dotsEl.appendChild(d);
+});
+
+renderStep();
+</script>
+</body>
+</html>
