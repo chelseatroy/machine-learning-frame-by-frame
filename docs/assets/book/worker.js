@@ -1,5 +1,5 @@
 // Runs Python for a book page, in a Web Worker so the page stays responsive while code runs.
-// Messages in:  {type:'init', files:[{path,url}], cwd}, {type:'run', id, code, sink}, {type:'widget_event', id, value}
+// Messages in:  {type:'init', files:[{path,url}], cwd}, {type:'run', id, code, sink, quiet}, {type:'widget_event', id, value}
 // Messages out: {type:'status', text}, {type:'ready'}, {type:'done', id, ok}, {type:'event_done', id}, and the
 //               JSON strings nbshim.py posts (outputs, clears, widget updates).
 const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.0/full/';
@@ -21,7 +21,9 @@ async function boot(files, cwd) {
   status('Loading Python…');
   pyodide = await loadPyodide({ indexURL: PYODIDE });
   status('Loading Python packages…');
-  await pyodide.loadPackage(['micropip', 'pyodide-http']);
+  // numpy up front: almost every notebook needs it, and loading it before any cell runs means a cell that
+  // calls help() first can't leave an empty 'numpy' module behind.
+  await pyodide.loadPackage(['micropip', 'pyodide-http', 'numpy']);
   pyodide.runPython('import pyodide_http; pyodide_http.patch_all()');
   const shimUrl = new URL('nbshim.py', self.location.href);
   pyodide.FS.writeFile('/home/pyodide/nbshim.py', await (await fetch(shimUrl)).text());
@@ -39,14 +41,18 @@ async function boot(files, cwd) {
   postMessage({ type: 'ready' });
 }
 
-async function ensurePackages(code) {
-  const wanted = shim.imported_modules(code).toJs();
+async function ensurePackages(code, quiet) {
+  // Magics like %matplotlib inline aren't Python, and would hide the cell's imports from Pyodide.
+  const clean = shim.strip_magics(code);
+  const wanted = shim.imported_modules(clean).toJs();
   const blocked = wanted.filter((m) => NOT_IN_BROWSER.includes(m));
-  if (blocked.length) {
+  if (blocked.length && !quiet) {
     throw new Error(`${blocked.join(', ')} can't run in the browser. Run this notebook locally to try this cell.`);
   }
-  await pyodide.loadPackagesFromImports(code, { messageCallback: (m) => /Loading/.test(m) && status(m) });
-  const missing = shim.missing_modules(code).toJs();
+  // scikit-learn hands back pandas objects (e.g. as_frame=True) without the cell importing pandas.
+  const extra = wanted.includes('sklearn') ? 'import pandas\n' : '';
+  await pyodide.loadPackagesFromImports(extra + clean, { messageCallback: (m) => /Loading/.test(m) && status(m) });
+  const missing = shim.missing_modules(clean).toJs();
   if (missing.length) {
     const micropip = pyodide.pyimport('micropip');
     for (const m of missing) {
@@ -63,9 +69,12 @@ async function handle(msg) {
   } else if (msg.type === 'run') {
     let ok = false;
     try {
-      await ensurePackages(msg.code);
+      await ensurePackages(msg.code, msg.quiet);
       status('Running…');
-      ok = shim.run_cell(msg.code, msg.sink);
+      // A quiet run is a "runs locally only" cell run for its side effects (its numpy/pandas imports, its
+      // variables) with the unavailable imports skipped. Its output is thrown away.
+      const code = msg.quiet ? shim.skip_imports(msg.code, NOT_IN_BROWSER) : msg.code;
+      ok = shim.run_cell(code, msg.sink);
     } catch (err) {
       postMessage(JSON.stringify({
         type: 'output', sink: msg.sink,

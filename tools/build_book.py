@@ -40,6 +40,9 @@ BOOK_YML = os.path.join(DOCS, '_data', 'book.yml')
 # Keep in step with NOT_IN_BROWSER in docs/assets/book/worker.js.
 NOT_IN_BROWSER = {'tensorflow', 'keras', 'torch', 'surprise', 'lifelines', 'sentence_transformers'}
 
+# Dataset downloads whose servers don't allow requests from a web page, so they fail in the browser.
+BLOCKED_DOWNLOADS = {'fetch_california_housing', 'fetch_20newsgroups'}
+
 ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
 KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/'
 
@@ -246,10 +249,14 @@ class NotebookRenderer:
 
     def code_cell(self, cell, n, code):
         blocked = sorted(imports(code) & NOT_IN_BROWSER)
+        downloads = sorted(f for f in BLOCKED_DOWNLOADS if re.search(rf'\b{f}\(', code))
         outputs = ''.join(self.output(o) for o in cell.get('outputs', []))
-        attrs = f' data-local-only="{esc(", ".join(blocked))}"' if blocked else ''
+        attrs = f' data-local-only="{esc(", ".join(blocked + downloads))}"' if blocked or downloads else ''
         if blocked:
             tools = f'<span class="nb-local">Runs locally only (needs {esc(", ".join(blocked))})</span>'
+        elif downloads:
+            tools = ('<span class="nb-local">Runs locally only (downloads a dataset the browser isn\'t allowed '
+                     'to fetch)</span>')
         else:
             tools = ('<button type="button" class="nb-run" title="Run this cell, and any earlier cells that '
                      'haven\'t run yet">▶ Run</button>'

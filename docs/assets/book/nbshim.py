@@ -781,11 +781,10 @@ _widgets_mod.widgets = _module('ipywidgets.widgets', **_widget_attrs)
 # ---------------------------------------------------------------- running a cell
 
 def _report_error(etype, evalue, tb):
-    frames = [f for f in traceback.extract_tb(tb) if f.filename == '<cell>' or not f.filename.startswith('<')]
-    frames = [f for f in frames if '/nbshim.py' not in f.filename and not f.filename.endswith('nbshim.py')]
+    frames = [f for f in traceback.extract_tb(tb) if not f.filename.endswith('nbshim.py')]
     lines = []
     for f in frames[-6:]:
-        where = 'this cell' if f.filename == '<cell>' else f.filename.rsplit('/', 1)[-1]
+        where = 'this cell' if f.filename == '<cell>' else f.filename.rsplit('/', 2)[-2:] and '/'.join(f.filename.rsplit('/', 2)[-2:])
         lines.append(f'  {where}, line {f.lineno}' + (f': {f.line}' if f.line else ''))
     _emit({'kind': 'error', 'ename': etype.__name__, 'evalue': str(evalue), 'trace': '\n'.join(lines)})
 
@@ -797,7 +796,7 @@ def _call_reporting_errors(fn, *args):
         _report_error(*sys.exc_info())
 
 
-def _strip_magics(code):
+def strip_magics(code):
     out = []
     for line in code.split('\n'):
         stripped = line.lstrip()
@@ -809,13 +808,33 @@ def _strip_magics(code):
     return '\n'.join(out)
 
 
+def _forget_empty_namespaces():
+    """Drops packages that were imported as empty namespace modules before their files were installed.
+
+    help() walks site-packages, so a notebook that calls it before importing numpy ends up with an empty
+    `numpy` namespace module in sys.modules, which shadows the real numpy once Pyodide installs it.
+    """
+    for name, mod in list(sys.modules.items()):
+        if '.' in name or getattr(mod, '__file__', None) is not None:
+            continue
+        paths = list(getattr(mod, '__path__', None) or [])
+        if paths and any(os.path.exists(os.path.join(p, '__init__.py')) for p in paths):
+            for sub in [k for k in sys.modules if k == name or k.startswith(name + '.')]:
+                del sys.modules[sub]
+
+
 def run_cell(code, sink):
     """Runs one cell. Returns True if it finished without an error."""
+    import importlib
     import linecache
+    # Packages may have just been installed into site-packages. Without this, a finder that listed the folder
+    # earlier (help() does) can import a package as an empty namespace module.
+    importlib.invalidate_caches()
+    _forget_empty_namespaces()
     _sink_stack.append(sink)
     ok = True
     try:
-        code = _strip_magics(code)
+        code = strip_magics(code)
         linecache.cache['<cell>'] = (len(code), None, code.splitlines(True), '<cell>')
         tree = ast.parse(code, '<cell>')
         mode = _InteractiveShell.ast_node_interactivity
@@ -846,7 +865,7 @@ def run_cell(code, sink):
 def imported_modules(code):
     """Top-level names of the modules a cell imports, so the worker can install what's missing."""
     try:
-        tree = ast.parse(_strip_magics(code))
+        tree = ast.parse(strip_magics(code))
     except SyntaxError:
         return []
     names = set()
@@ -871,3 +890,27 @@ def missing_modules(code):
         if not found:
             missing.append(name)
     return missing
+
+
+def skip_imports(code, modules):
+    """The cell with every import of `modules` replaced by `pass`, for running a "runs locally only" cell for
+    whatever else it sets up."""
+    blocked = set(modules)
+    try:
+        tree = ast.parse(strip_magics(code))
+    except SyntaxError:
+        return 'pass'
+    lines = strip_magics(code).split('\n')
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [a.name.split('.')[0] for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names = [node.module.split('.')[0]]
+        if names and set(names) & blocked:
+            first, last = node.lineno - 1, node.end_lineno - 1
+            indent = lines[first][:len(lines[first]) - len(lines[first].lstrip())]
+            lines[first] = indent + 'pass'
+            for i in range(first + 1, last + 1):
+                lines[i] = ''
+    return '\n'.join(lines)

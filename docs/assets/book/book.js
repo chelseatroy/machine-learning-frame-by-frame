@@ -280,11 +280,11 @@
       return this.ready;
     },
     post(msg) { this.worker.postMessage(msg); },
-    run(code, sink) {
+    run(code, sink, quiet) {
       const id = this.nextId++;
       return new Promise((resolve) => {
         this.runs.set(id, resolve);
-        this.post({ type: 'run', id, code, sink });
+        this.post({ type: 'run', id, code, sink, quiet: !!quiet });
       });
     },
     restart() {
@@ -340,7 +340,20 @@
     return !cell.hasAttribute('data-local-only');
   }
 
+  // A "runs locally only" cell still runs, quietly and without its unavailable imports, so the imports and
+  // variables it sets up exist for the cells after it. Its saved output stays on the page.
+  async function runQuietly(cell) {
+    setCellState(cell, 'running', 'Setting up…');
+    await kernel.run(cellSource(cell), 'quiet', true);
+    sinks.delete('quiet');
+    pending.delete('quiet');
+    ran.add(cell.id);
+    setCellState(cell, '', '');
+    return true;
+  }
+
   async function runOne(cell) {
+    if (!runnable(cell)) return runQuietly(cell);
     const out = cell.querySelector('.nb-output');
     const sink = out.id;
     registerSink(sink, out);
@@ -357,7 +370,7 @@
   function runThrough(target) {
     const cells = [...document.querySelectorAll('.nb-cell')];
     const upto = cells.indexOf(target);
-    const todo = cells.slice(0, upto).filter((c) => runnable(c) && !ran.has(c.id));
+    const todo = cells.slice(0, upto).filter((c) => !ran.has(c.id));
     todo.push(target);
     todo.forEach((c) => setCellState(c, 'queued'));
     chain = chain.then(async () => {
