@@ -266,6 +266,11 @@ chapters:
               About **37%**. Each point has a (99/100) chance of being missed on each draw, and
               (0.99)<sup>100</sup> ≈ 0.366, close to 1/e. Those left-out points are a free test set for that
               bootstrap sample, which random forests use later in the course.
+      - exhibit: week_4/training_demonstrations/bootstrap_walkthrough.html
+        title: How the Bootstrap Works
+        intro: |
+          One sample of 15 cars, resampled 1,000 times to measure how much its regression slope would vary.
+          The data is simulated, so at the end we can check the bootstrap's answer against the truth.
       - exhibit: week_4/training_demonstrations/cross_validation_walkthrough.html
         title: How Cross-Validation Works
         intro: |
@@ -298,6 +303,11 @@ chapters:
               predictor value) but a small residual, and the line hardly moves. A point is **influential** when
               it is both unusual *and* off the line, which is what Cook's distance measures. Use the slider in
               Part 5 to move a point around and watch the line.
+      - exhibit: week_4/training_demonstrations/outliers_leverage_walkthrough.html
+        title: "Outliers, Leverage and Influence"
+        intro: |
+          Twenty well-behaved cars, then a new one in three different places: an unusual y, an unusual x, and
+          both. Then drag it yourself and watch the three diagnostics respond.
       - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/pca_training_walkthrough.html
         title: How PCA Learns
         intro: |
@@ -588,6 +598,12 @@ chapters:
       - notebook: week_8/33_rnn_lstm.ipynb
         title: Recurrent Neural Networks and LSTMs
         optional: true
+      - exhibit: week_8/training_demonstrations/rnn_lstm_walkthrough.html
+        title: How RNNs and LSTMs Remember
+        optional: true
+        intro: |
+          A one-unit RNN and a one-unit LSTM on the same memory test: remember a value through 28 steps of
+          noise. Watch the RNN's memory and gradient fade, and the LSTM's gates hold on.
       - notebook: week_8/34_time_series_neural.ipynb
         title: Time Series Forecasting with LSTMs
         optional: true

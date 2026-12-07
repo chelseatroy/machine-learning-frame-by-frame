@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Outliers, Leverage and Influence — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#f7f4f4; color:#2a1414; }
+header { background:linear-gradient(135deg,#a03a3a,#5a1a1a); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#f3dede; border-bottom:1px solid #d4a0a0; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#a03a3a; }
+#plot-panel { flex:0 0 440px; }
+#plot-panel svg { display:block; touch-action:none; }
+#cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px 12px 12px; border-top:1px solid #f3dede; }
+.card { border-radius:8px; padding:6px 8px; background:#f7f0f0; font-size:0.75rem; color:#5a2a2a; line-height:1.35; }
+.card b { display:block; font-size:1.05rem; font-family:'Menlo','Courier New',monospace; color:#2a1414; }
+.card.flag { background:#a03a3a; color:#ffe8e8; }
+.card.flag b { color:#ffffff; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#7a2424; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#3a1c1c; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+#step-body table { border-collapse:collapse; margin:8px 0 12px; font-size:0.86rem; }
+#step-body th, #step-body td { border-bottom:1px solid #ecd4d4; padding:5px 10px; text-align:left; }
+.math-block { background:#f8ecec; border-left:3px solid #a03a3a; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; line-height:1.85; border-radius:0 6px 6px 0; color:#5a1a1a; white-space:pre-wrap; }
+.callout { background:#f3dede; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#7a2424; line-height:1.6; }
+#chart-panel { margin-bottom:20px; }
+#chart-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#f7f4f4; border-top:1px solid #d4a0a0; z-index:100; }
+.nav-bar button { background:#a03a3a; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#5a1a1a; transform:translateY(-1px); }
+.nav-bar button:disabled { background:#dcb4b4; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#e6d0d0; transition:background 0.2s; }
+.dot.active { background:#a03a3a; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+@media (max-width: 880px) { .main-row { flex-direction:column; } #plot-panel { flex:none; align-self:center; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Outliers, Leverage and Influence — Step by Step</h1>
+  <div id="step-counter">Step 1 of 7</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header" id="plot-title">20 Cars and Their Regression Line</div>
+      <svg id="plot" width="440" height="380" viewBox="0 0 440 380"></svg>
+      <div id="cards"></div>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Diagnostics Are Saying</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="chart-panel">
+    <div class="panel-header">Residuals vs. Leverage, for Every Car (the notebook's most useful diagnostic panel)</div>
+    <svg id="chart" viewBox="0 0 960 220"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── Data ────────────────────────────────────────────────────────────────────
+// 20 simulated cars (mpg = 45 − 0.14 × horsepower + noise), chosen so that none of them is flagged by any
+// diagnostic on its own. Then one new car arrives. Everything below is recomputed live from the formulas in
+// 17_outliers_and_leverage.ipynb, and was checked against statsmodels' get_influence():
+//   leverage            h  = 1/n + (x − x̄)² / Σ(x − x̄)²
+//   studentized resid   r  = e / (s·√(1 − h));   externally studentized t = r·√((n − 3) / (n − 2 − r²))
+//   Cook's distance     D  = r² / 2 · h / (1 − h)
+// Thresholds, as in the notebook: |t| > 3, h > 2(p + 1)/n, D > 4/n.
+const BASE = {"hp":[82.0,98.0,108.0,175.0,110.0,139.0,181.0,165.0,104.0,80.0,176.0,95.0,179.0,122.0,163.0,110.0,139.0,121.0,115.0,171.0],"mpg":[36.1,34.5,28.2,22.3,27.3,27.3,18.8,23.5,32.0,32.2,19.7,32.0,20.7,28.2,19.7,26.1,26.1,30.5,30.0,24.4]};
+const NB = BASE.hp.length;
+
+function fit(xs, ys) {
+  const n = xs.length, mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n;
+  let sxx = 0, sxy = 0;
+  xs.forEach((x, i) => { sxx += (x - mx) ** 2; sxy += (x - mx) * (ys[i] - my); });
+  const b1 = sxy / sxx, b0 = my - b1 * mx;
+  const e = xs.map((x, i) => ys[i] - (b0 + b1 * x));
+  const s2 = e.reduce((a, v) => a + v * v, 0) / (n - 2);
+  const h = xs.map(x => 1 / n + (x - mx) ** 2 / sxx);
+  const r = e.map((v, i) => v / Math.sqrt(s2 * (1 - h[i])));
+  const t = r.map(v => v * Math.sqrt((n - 3) / (n - 2 - v * v)));
+  const D = r.map((v, i) => v * v / 2 * h[i] / (1 - h[i]));
+  return {b0, b1, e, h, t, D, n};
+}
+const BASEFIT = fit(BASE.hp, BASE.mpg);
+const onLine = x => BASEFIT.b0 + BASEFIT.b1 * x;
+const A = {x: 130, y: 16}, B = {x: 260, y: +onLine(260).toFixed(1)}, Cc = {x: 260, y: 30};
+
+function withCar(car) {
+  if (!car) return Object.assign({}, BASEFIT, {xs: BASE.hp, ys: BASE.mpg});
+  const xs = BASE.hp.concat([car.x]), ys = BASE.mpg.concat([car.y]);
+  return Object.assign(fit(xs, ys), {xs, ys});
+}
+const f2 = v => v.toFixed(2), f3 = v => v.toFixed(3), f4 = v => v.toFixed(4);
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+// car: where the new car ends up. from: where it starts (it glides there). drag: the reader can move it.
+const STEPS = [
+  {
+    title: 'Step 1 — A Well-Behaved Fit',
+    car: null,
+    body: () => `<p>Twenty cars, horsepower against fuel economy, and a least-squares line through them, as in the notebook's Auto data.</p>
+      <p>The chart below plots every car by two numbers the notebook introduces: how far it sits from the line (its <strong>studentized residual</strong>), and how unusual its horsepower is (its <strong>leverage</strong>). The shaded areas mark the notebook's flags.</p>
+      <p>All 20 cars sit comfortably inside. Now a 21st car is about to arrive, and we'll put it in three different places to see what kind of trouble each one causes.</p>`
+  },
+  {
+    title: 'Step 2 — An Outlier: Unusual y',
+    car: A, from: {x: A.x, y: onLine(A.x)},
+    body: s => `<p>The new car has an ordinary ${A.x} horsepower but gets only ${A.y} mpg, far below what the line predicts (${f2(onLine(A.x))}). Watch it drop into place.</p>
+      <div class="math-block">studentized residual t = ${f2(s.t[NB])}   (flag if |t| &gt; 3)</div>
+      <p>That's an <strong>outlier</strong>: an unusual <em>response</em> for its predictor value.</p>
+      <p>But look at the line: it barely moved. The slope went from ${f4(BASEFIT.b1)} to ${f4(s.b1)}. A car in the middle of the horsepower range has plenty of neighbors on both sides holding the line in place. It can shift the line up or down a little, but it can't tilt it.</p>
+      <div class="callout">Cook's distance is ${f3(s.D[NB])}, over the notebook's 4/n = ${f3(4 / s.n)} screen. That threshold is deliberately sensitive. Keep this number in mind for step 4.</div>`
+  },
+  {
+    title: 'Step 3 — High Leverage: Unusual x',
+    car: B, from: {x: A.x, y: onLine(A.x)},
+    body: s => `<p>Now a different new car: ${B.x} horsepower, far beyond any of the others, getting exactly the ${B.y} mpg the line predicts. Watch it slide out along the line.</p>
+      <div class="math-block">leverage h = 1/n + (x − x̄)² / Σ(x − x̄)²
+         = <strong>${f3(s.h[NB])}</strong>   (flag if h &gt; 2(p+1)/n = ${f3(4 / s.n)})</div>
+      <p>Leverage depends <em>only on x</em>: how far the car's horsepower is from the average. This car has ${(s.h[NB] / (2 / s.n)).toFixed(0)}× the average leverage. It sits at the end of a long lever, and if it moved up or down, it would tilt the line with it.</p>
+      <p>But it hasn't moved: it's right on the line, so its residual is ${f2(s.t[NB])}, and its Cook's distance is ${f3(s.D[NB])}. High leverage is <em>potential</em> influence, not influence.</p>`
+  },
+  {
+    title: 'Step 4 — Both at Once: Influence',
+    car: Cc, from: B,
+    body: s => `<p>Same ${Cc.x} horsepower, but this car gets ${Cc.y} mpg. Watch the line as the car rises.</p>
+      <div class="math-block">slope without it: ${f4(BASEFIT.b1)}
+slope with it:    <strong>${f4(s.b1)}</strong>
+Cook's distance:  <strong>${f2(s.D[NB])}</strong>   (vs ${f3(withCar(A).D[NB])} for the outlier in step 2)</div>
+      <p>One car out of 21 cut the slope roughly in half. A point that's unusual in <em>both</em> x and y is <strong>influential</strong>: removing it would change the fitted model a lot, which is exactly what Cook's distance measures.</p>
+      <div class="callout">Notice the other 20 cars now sit in a tilted band <em>below</em> the line at high horsepower. One car is bending the model that's supposed to describe all of them.</div>`
+  },
+  {
+    title: 'Step 5 — Why the Residual Needs to Be "Studentized"',
+    car: Cc, showWithout: true,
+    body: s => `<p>Look at this car's ordinary residual, its distance from the line:</p>
+      <div class="math-block">distance to the line fit WITHOUT it (dashed):  ${f2(Cc.y - onLine(Cc.x))} mpg
+plain residual, from the line fit WITH it:       ${f2(s.e[NB])} mpg</div>
+      <p>The car pulled the line toward itself, so its own residual looks only about half as bad as it really is. A high-leverage point partly <strong>hides its own residual</strong>.</p>
+      <p>That's why the notebook uses the <em>externally studentized</em> residual: refit the model <strong>without</strong> the point, see how far off the point is from that fit, and scale by the uncertainty. For this car, t = ${f2(s.t[NB])}, flagged clearly.</p>`
+  },
+  {
+    title: 'Step 6 — Your Turn: Drag the Car',
+    car: Cc, drag: true, showWithout: true,
+    body: () => `<p><strong>Drag the red car anywhere</strong> in the plot. The line, the three diagnostics and the chart below all update as you move it.</p>
+      <p>Things to try:</p>
+      <ul>
+        <li>Find a spot where the car is flagged as an outlier but barely moves the line.</li>
+        <li>Find a spot with high leverage but almost no influence.</li>
+        <li>Starting from 260 hp, how far up or down can you go before Cook's distance passes 1?</li>
+        <li>Move it toward the middle of the cloud: watch all three numbers shrink.</li>
+      </ul>`
+  },
+  {
+    title: 'Step 7 — Three Different Questions',
+    car: Cc, showWithout: true,
+    body: () => `<p>The three diagnostics answer three different questions:</p>
+      <table>
+        <tr><th>Diagnostic</th><th>Asks</th><th>Depends on</th></tr>
+        <tr><td>Studentized residual</td><td>Is y unusual, given x?</td><td>x and y</td></tr>
+        <tr><td>Leverage</td><td>Is x unusual?</td><td>x only</td></tr>
+        <tr><td>Cook's distance</td><td>Would the fit change much without this point?</td><td>both, multiplied</td></tr>
+      </table>
+      <p>The dangerous corner of the chart below is the upper and lower right: large residual <em>and</em> high leverage. A point there is shaping your model, and since the fit bends toward it, its own residual understates how unusual it is.</p>
+      <div class="callout">The diagnostics tell you a point is unusual, and how much it's steering the fit. They don't tell you what the point <em>is</em>. That takes knowing where the data came from.</div>`
+  },
+];
+
+// ─── Plot ────────────────────────────────────────────────────────────────────
+const P = {L:50, R:424, T:16, B:330, xmin:60, xmax:290, ymin:0, ymax:45};
+const X = x => P.L + (x - P.xmin) / (P.xmax - P.xmin) * (P.R - P.L);
+const Y = y => P.B - (y - P.ymin) / (P.ymax - P.ymin) * (P.B - P.T);
+const invX = px => P.xmin + (px - P.L) / (P.R - P.L) * (P.xmax - P.xmin);
+const invY = py => P.ymin + (P.B - py) / (P.B - P.T) * (P.ymax - P.ymin);
+let car = null;
+
+function line(b0, b1, attrs) { return `<line x1="${X(P.xmin)}" y1="${Y(b0 + b1 * P.xmin)}" x2="${X(P.xmax)}" y2="${Y(b0 + b1 * P.xmax)}" ${attrs}/>`; }
+
+function renderPlot(step, s) {
+  let out = `<rect width="440" height="380" fill="#1e0c0c"/>`;
+  for (let v = 0; v <= 40; v += 10) out += `<line x1="${P.L}" y1="${Y(v)}" x2="${P.R}" y2="${Y(v)}" stroke="#341a1a"/><text x="${P.L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="#b08a8a">${v}</text>`;
+  for (let h = 60; h <= 280; h += 40) out += `<text x="${X(h)}" y="${P.B + 15}" text-anchor="middle" font-size="10" fill="#b08a8a">${h}</text>`;
+  out += `<line x1="${P.L}" y1="${P.B}" x2="${P.R}" y2="${P.B}" stroke="#6a3a3a" stroke-width="2"/><line x1="${P.L}" y1="${P.T}" x2="${P.L}" y2="${P.B}" stroke="#6a3a3a" stroke-width="2"/>`;
+  out += `<text x="${(P.L + P.R) / 2}" y="${P.B + 32}" text-anchor="middle" font-size="12" font-weight="700" fill="#e0b8b8">horsepower</text>`;
+  out += `<text x="14" y="${(P.T + P.B) / 2}" text-anchor="middle" font-size="12" font-weight="700" fill="#e0b8b8" transform="rotate(-90,14,${(P.T + P.B) / 2})">mpg</text>`;
+  out += `<defs><clipPath id="clip"><rect x="${P.L}" y="${P.T}" width="${P.R - P.L}" height="${P.B - P.T}"/></clipPath></defs><g clip-path="url(#clip)">`;
+  if (car && (step.showWithout || step.drag)) out += line(BASEFIT.b0, BASEFIT.b1, 'stroke="#c8a8a8" stroke-width="2" stroke-dasharray="6 5"');
+  out += line(s.b0, s.b1, 'stroke="#ffffff" stroke-width="3"');
+  if (car && step.showWithout) {
+    // the car's plain residual (to the line with it) and its distance to the line without it
+    out += `<line x1="${X(car.x) + 7}" y1="${Y(car.y)}" x2="${X(car.x) + 7}" y2="${Y(onLine(car.x))}" stroke="#c8a8a8" stroke-width="2" stroke-dasharray="3 3"/>`;
+    out += `<line x1="${X(car.x) - 7}" y1="${Y(car.y)}" x2="${X(car.x) - 7}" y2="${Y(s.b0 + s.b1 * car.x)}" stroke="#ffd166" stroke-width="2.5"/>`;
+  }
+  out += `</g>`;
+  BASE.hp.forEach((x, i) => out += `<circle cx="${X(x)}" cy="${Y(BASE.mpg[i])}" r="5.5" fill="#e8c8c8" opacity="0.85"/>`);
+  if (car) {
+    out += `<circle id="car" cx="${X(car.x)}" cy="${Y(car.y)}" r="${step.drag ? 11 : 9}" fill="#ff5a5a" stroke="#ffffff" stroke-width="2.5" ${step.drag ? 'style="cursor:grab"' : ''}/>`;
+    const right = X(car.x) > 300, top = Y(car.y) < 40;
+    out += `<text x="${X(car.x) + (right ? 8 : 0)}" y="${Y(car.y) + (top ? 26 : -15)}" text-anchor="${right ? 'end' : 'middle'}" font-size="11" font-weight="700" fill="#ffb0b0">new car (${car.x.toFixed(0)} hp, ${car.y.toFixed(1)} mpg)</text>`;
+  }
+  if (car && (step.showWithout || step.drag)) out += `<text x="${P.R - 4}" y="${P.T + 14}" text-anchor="end" font-size="11" fill="#c8a8a8">dashed: the fit without the new car</text>`;
+  return out;
+}
+
+function renderCards(s) {
+  const el = document.getElementById('cards');
+  if (!car) { el.innerHTML = `<div class="card" style="grid-column:1/4">The diagnostics for the new car will appear here.</div>`; return; }
+  const i = NB, thr = 4 / s.n;
+  const card = (name, v, flag, d) => `<div class="card${flag ? ' flag' : ''}">${name}<b>${v.toFixed(d)}</b>${flag ? 'flagged' : 'ok'}</div>`;
+  el.innerHTML = card('studentized residual', s.t[i], Math.abs(s.t[i]) > 3, 2) + card('leverage', s.h[i], s.h[i] > thr, 3) + card("Cook's distance", s.D[i], s.D[i] > thr, 3);
+}
+
+// ─── Residuals vs. leverage chart ────────────────────────────────────────────
+function renderChart(s) {
+  const C = {L:70, R:930, T:16, B:180}, n = s.n, thr = 4 / n;
+  const hx = h => C.L + h / 0.6 * (C.R - C.L), ty = t => (C.T + C.B) / 2 - Math.max(-9, Math.min(9, t)) / 9 * (C.B - C.T) / 2;
+  let out = `<rect width="960" height="220" fill="#1e0c0c"/>`;
+  out += `<rect x="${hx(thr)}" y="${C.T}" width="${C.R - hx(thr)}" height="${C.B - C.T}" fill="#ff5a5a" opacity="0.07"/>`;
+  out += `<rect x="${C.L}" y="${C.T}" width="${C.R - C.L}" height="${ty(3) - C.T}" fill="#ff5a5a" opacity="0.07"/>`;
+  out += `<rect x="${C.L}" y="${ty(-3)}" width="${C.R - C.L}" height="${C.B - ty(-3)}" fill="#ff5a5a" opacity="0.07"/>`;
+  [-9, -6, -3, 0, 3, 6, 9].forEach(t => out += `<line x1="${C.L}" y1="${ty(t)}" x2="${C.R}" y2="${ty(t)}" stroke="${t === 0 ? '#5a3030' : '#341a1a'}" ${Math.abs(t) === 3 ? 'stroke-dasharray="5 4" stroke="#a05050"' : ''}/><text x="${C.L - 8}" y="${ty(t) + 4}" text-anchor="end" font-size="10" fill="#b08a8a">${t}</text>`);
+  [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6].forEach(h => out += `<text x="${hx(h)}" y="${C.B + 16}" text-anchor="middle" font-size="10" fill="#b08a8a">${h.toFixed(1)}</text>`);
+  out += `<line x1="${hx(thr)}" y1="${C.T}" x2="${hx(thr)}" y2="${C.B}" stroke="#a05050" stroke-dasharray="5 4"/>`;
+  out += `<text x="${hx(thr) + 5}" y="${C.T + 12}" font-size="10" fill="#d08080">leverage flag 2(p+1)/n</text><text x="${C.R - 4}" y="${ty(3) - 5}" text-anchor="end" font-size="10" fill="#d08080">|t| = 3</text>`;
+  s.h.forEach((h, i) => {
+    const isCar = car && i === NB, big = s.D[i] > thr;
+    out += `<circle cx="${hx(Math.min(h, 0.6))}" cy="${ty(s.t[i])}" r="${isCar ? 9 : 5}" fill="${isCar ? '#ff5a5a' : big ? '#ffb060' : '#e8c8c8'}" ${isCar ? 'stroke="#ffffff" stroke-width="2"' : 'opacity="0.85"'}/>`;
+  });
+  if (car) out += `<text x="${hx(Math.min(s.h[NB], 0.6)) + 13}" y="${ty(s.t[NB]) + 4}" font-size="11" font-weight="700" fill="#ffb0b0">new car${s.D[NB] > thr ? ` (Cook's D ${s.D[NB].toFixed(2)})` : ''}</text>`;
+  out += `<text x="${(C.L + C.R) / 2}" y="214" text-anchor="middle" font-size="11" fill="#b08a8a">leverage</text>`;
+  out += `<text x="16" y="${(C.T + C.B) / 2}" text-anchor="middle" font-size="11" fill="#b08a8a" transform="rotate(-90,16,${(C.T + C.B) / 2})">studentized residual</text>`;
+  return out;
+}
+
+// ─── Drawing, animation and dragging ─────────────────────────────────────────
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let raf = null;
+
+function draw() {
+  const step = STEPS[currentStep], s = withCar(car);
+  document.getElementById('plot').innerHTML = renderPlot(step, s);
+  document.getElementById('chart').innerHTML = renderChart(s);
+  renderCards(s);
+}
+
+function glide(from, to, ms = 1200) {
+  cancelAnimationFrame(raf);
+  if (!from || reduceMotion) { car = to ? Object.assign({}, to) : null; draw(); return; }
+  const t0 = performance.now();
+  const tick = now => {
+    const t = Math.min(1, (now - t0) / ms), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    car = {x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e};
+    draw();
+    if (t < 1) raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+let dragging = false;
+const svg = document.getElementById('plot');
+function toPlot(ev) {
+  const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * 440 / r.width, py = (ev.clientY - r.top) * 380 / r.height;
+  return {x: Math.max(P.xmin, Math.min(P.xmax, invX(px))), y: Math.max(P.ymin, Math.min(P.ymax, invY(py)))};
+}
+svg.addEventListener('pointerdown', ev => { if (STEPS[currentStep].drag) { dragging = true; svg.setPointerCapture(ev.pointerId); car = toPlot(ev); draw(); } });
+svg.addEventListener('pointermove', ev => { if (dragging) { car = toPlot(ev); draw(); } });
+svg.addEventListener('pointerup', () => { dragging = false; });
+
+// ─── Navigation ──────────────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  const step = STEPS[currentStep];
+  document.getElementById('plot-title').textContent = step.car ? '21 Cars: the New One in Red' : '20 Cars and Their Regression Line';
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body(withCar(step.car));
+  document.getElementById('step-counter').textContent = `Step ${currentStep + 1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+  if (step.from) glide(step.from, step.car);
+  else { cancelAnimationFrame(raf); car = step.car ? Object.assign({}, step.car) : null; draw(); }
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>
