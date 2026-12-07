@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How a Perceptron Learns — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#f5f6fc; color:#161a3a; }
+header { background:linear-gradient(135deg,#3b44a8,#1e2466); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#e3e5f7; border-bottom:1px solid #a8aedc; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#3b44a8; }
+#plot-panel { flex:0 0 420px; }
+#plot-panel svg { display:block; }
+#weights-row { display:flex; justify-content:space-around; padding:10px 12px 12px; border-top:1px solid #e3e5f7; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; color:#3b44a8; }
+#weights-row b { color:#161a3a; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#262c80; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#22264a; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+.math-block { background:#eceefa; border-left:3px solid #3b44a8; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; line-height:1.85; border-radius:0 6px 6px 0; color:#1e2466; }
+.good { color:#1a7840; font-weight:700; }
+.bad { color:#c0303a; font-weight:700; }
+.callout { background:#e3e5f7; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#262c80; line-height:1.6; }
+.try { display:grid; gap:8px; margin:12px 0; }
+.try label { display:grid; grid-template-columns:72px 1fr 52px; align-items:center; gap:10px; font-family:'Menlo','Courier New',monospace; font-size:0.85rem; }
+.try input { width:100%; accent-color:#3b44a8; }
+.play { background:#3b44a8; color:white; border:none; padding:8px 18px; font-size:0.9rem; font-weight:600; border-radius:8px; cursor:pointer; }
+.play:hover { background:#1e2466; }
+#errors-panel { margin-bottom:20px; }
+#errors-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#f5f6fc; border-top:1px solid #a8aedc; z-index:100; }
+.nav-bar button { background:#3b44a8; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#1e2466; transform:translateY(-1px); }
+.nav-bar button:disabled { background:#b8bce0; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#c8cbe8; transition:background 0.2s; }
+.dot.active { background:#3b44a8; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+@media (max-width: 860px) { .main-row { flex-direction:column; } #plot-panel { flex:none; align-self:center; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>How a Perceptron Learns — Step by Step</h1>
+  <div id="step-counter">Step 1 of 11</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header" id="plot-title">Input Space: the AND Function</div>
+      <svg id="plot" width="420" height="400" viewBox="0 0 420 400"></svg>
+      <div id="weights-row"></div>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Algorithm Is Doing</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="errors-panel">
+    <div class="panel-header">Mistakes per Epoch (one epoch = one pass through all 4 inputs)</div>
+    <svg id="errors" viewBox="0 0 960 170"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── The training run ────────────────────────────────────────────────────────
+// Every number below comes from running the Perceptron class in 19_perceptron.ipynb, with its update rule
+//   w ← w + learning_rate × (label − prediction) × [1, x₁, x₂]
+// from the starting weights w = [w₀, w₁, w₂] = [−0.1, 0.1, 0.4] with learning_rate = 0.1.
+// w₀ is the bias (the notebook stores it as the first weight). The perceptron outputs 1 if the sum is > 0.
+const INPUTS = [[0,0],[0,1],[1,0],[1,1]];
+const AND = [0,0,0,1];
+const XOR = [0,1,1,0];
+const W_START = [-0.1, 0.1, 0.4];
+
+// Mistakes per epoch on AND: it converges in epoch 4.
+const AND_ERRORS = [1, 2, 1, 0];
+
+// XOR, same start: the weights after each of 80 example visits (20 epochs × 4 inputs).
+const XOR_W = [[-0.1,0.1,0.4],[-0.1,0.1,0.4],[0,0.2,0.4],[-0.1,0.1,0.3],[-0.1,0.1,0.3],[-0.1,0.1,0.3],[0,0.2,0.3],[-0.1,0.1,0.2],[-0.1,0.1,0.2],[-0.1,0.1,0.2],[0,0.2,0.2],[-0.1,0.1,0.1],[-0.1,0.1,0.1],[-0.1,0.1,0.1],[0,0.2,0.1],[-0.1,0.1,0],[-0.1,0.1,0],[0,0.1,0.1],[0,0.1,0.1],[-0.1,0,0],[-0.1,0,0],[0,0,0.1],[0.1,0.1,0.1],[0,0,0],[0,0,0],[0,0,0],[0.1,0.1,0],[0,0,-0.1],[0,0,-0.1],[0.1,0,0],[0.1,0,0],[0,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1],[0,-0.1,-0.1],[0.1,-0.1,0],[0.2,0,0],[0.1,-0.1,-0.1]];
+const XOR_ERRORS = [2,2,2,2,2,3,2,2,3,4,4,4,4,4,4,4,4,4,4,4];
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+// Each step names the weights to draw (w), the labels (AND or XOR), which input is being looked at (focus),
+// how many epochs of the mistakes chart to show, and which input the update came from (moved).
+const STEPS = [
+  {
+    title: 'Step 1 — A Perceptron and the AND Function',
+    w: null, labels: AND, epochs: 0,
+    body: `<p>A perceptron takes some inputs, multiplies each by a weight, adds a bias, and fires (outputs 1) if the total is above zero:</p>
+      <div class="math-block">sum = w₀ + w₁·x₁ + w₂·x₂<br>output = 1 if sum &gt; 0, otherwise 0</div>
+      <p>We'll teach it the <strong>AND</strong> function: output 1 only when both inputs are 1. The plot shows the four possible inputs. Filled points should output <strong>1</strong>; hollow points should output <strong>0</strong>.</p>
+      <div class="callout">Every perceptron draws a straight line, the set of points where the sum is exactly 0. Everything on one side gets output 1, everything on the other side gets 0. Learning means moving that line.</div>`
+  },
+  {
+    title: 'Step 2 — Random Starting Weights',
+    w: W_START, labels: AND, epochs: 0,
+    body: `<p>The notebook starts the weights at random. This run starts at:</p>
+      <div class="math-block">w₀ = −0.1 (bias)   w₁ = 0.1   w₂ = 0.4</div>
+      <p>That puts the line where −0.1 + 0.1·x₁ + 0.4·x₂ = 0. The shaded side is where the perceptron outputs 1.</p>
+      <p>Check each point: three are on the correct side, but <span class="bad">(0, 1) is shaded</span>, so the perceptron says 1 where AND says 0.</p>
+      <div class="callout">The learning rate is <strong>0.1</strong>, so every correction changes each weight by at most 0.1. Small steps keep the line from jumping wildly.</div>`
+  },
+  {
+    title: 'Step 3 — Epoch 1: The First Mistake',
+    w: [-0.2, 0.1, 0.3], from: W_START, labels: AND, focus: 1, moved: true, epochs: 0,
+    body: `<p>Training visits the inputs in order. (0, 0) comes out 0, which is correct, so nothing changes. Then (0, 1):</p>
+      <div class="math-block">sum = −0.1 + 0.1·0 + 0.4·1 = 0.3 &gt; 0 → predicts 1<br>correct answer: 0 → <span class="bad">wrong</span></div>
+      <p>The update rule nudges each weight by learning_rate × (label − prediction) × its input:</p>
+      <div class="math-block">label − prediction = 0 − 1 = −1<br>
+        w₀ ← −0.1 + 0.1·(−1)·1 = <span class="good">−0.2</span><br>
+        w₁ ←  0.1 + 0.1·(−1)·0 = <span class="good"> 0.1</span>  (x₁ was 0: no change)<br>
+        w₂ ←  0.4 + 0.1·(−1)·1 = <span class="good"> 0.3</span></div>
+      <p>Watch the line move. Only the weights on <em>active</em> inputs change: x₁ was 0, so w₁ had no part in the mistake and isn't blamed for it.</p>`
+  },
+  {
+    title: 'Step 4 — One Nudge Isn\'t Always Enough',
+    w: [-0.2, 0.1, 0.3], labels: AND, focus: 1, epochs: 1,
+    body: `<p>The rest of epoch 1 goes smoothly: (1, 0) and (1, 1) both come out right. Epoch 1 ends with <strong>1 mistake</strong> (see the chart below).</p>
+      <p>But look at (0, 1) again with the new weights:</p>
+      <div class="math-block">sum = −0.2 + 0.1·0 + 0.3·1 = 0.1 &gt; 0 → still predicts 1</div>
+      <p>The line moved toward the right place but not far enough. The perceptron doesn't solve for the best line. It only takes one small step each time it's wrong, so it will make this mistake again next epoch.</p>`
+  },
+  {
+    title: 'Step 5 — Epoch 2: The Same Mistake, the Same Fix',
+    w: [-0.3, 0.1, 0.2], from: [-0.2, 0.1, 0.3], labels: AND, focus: 1, moved: true, epochs: 1,
+    body: `<p>Epoch 2. (0, 0) is still right. (0, 1) is wrong again (sum = 0.1), so it gets the same correction:</p>
+      <div class="math-block">w₀ ← −0.2 − 0.1 = <span class="good">−0.3</span><br>w₁ stays <span class="good">0.1</span><br>w₂ ←  0.3 − 0.1 = <span class="good">0.2</span></div>
+      <p>Now (0, 1) is on the 0 side at last: −0.3 + 0.2 = −0.1. (1, 0) is fine too.</p>
+      <p>But the line has slid so far that it's now brushing against (1, 1)...</p>`
+  },
+  {
+    title: 'Step 6 — Exactly Zero Doesn\'t Fire',
+    w: [-0.2, 0.2, 0.3], from: [-0.3, 0.1, 0.2], labels: AND, focus: 3, moved: true, epochs: 2,
+    body: `<p>Last input of epoch 2, (1, 1), which should output 1:</p>
+      <div class="math-block">sum = −0.3 + 0.1·1 + 0.2·1 = <strong>0.0</strong><br>0.0 is not &gt; 0 → predicts 0 → <span class="bad">wrong</span></div>
+      <p>The point sits exactly on the line, and the perceptron only fires when the sum is <em>strictly</em> greater than zero. This time the label is 1 and the prediction 0, so the update pushes the weights <em>up</em>:</p>
+      <div class="math-block">label − prediction = 1 − 0 = +1<br>
+        w₀ ← −0.3 + 0.1 = <span class="good">−0.2</span><br>
+        w₁ ←  0.1 + 0.1 = <span class="good"> 0.2</span><br>
+        w₂ ←  0.2 + 0.1 = <span class="good"> 0.3</span></div>
+      <p>Epoch 2 ends with <strong>2 mistakes</strong>, more than epoch 1. Fixing (1, 1) pulled the line back toward (0, 1) and undid part of the earlier fix.</p>`
+  },
+  {
+    title: 'Step 7 — Epoch 3: Back and Forth, but Narrowing In',
+    w: [-0.3, 0.2, 0.2], from: [-0.2, 0.2, 0.3], labels: AND, focus: 1, moved: true, epochs: 3,
+    body: `<p>Epoch 3: (0, 1) is wrong once more (sum = −0.2 + 0.3 = 0.1), and gets one more correction:</p>
+      <div class="math-block">w = [−0.2, 0.2, 0.3] → <span class="good">[−0.3, 0.2, 0.2]</span></div>
+      <p>This time the fix doesn't break anything. (1, 0) gives −0.1 and (1, 1) gives 0.1, both correct. Epoch 3 ends with <strong>1 mistake</strong>.</p>
+      <div class="callout">Notice that the two kinds of mistakes pull in opposite directions: false positives push all active weights down, false negatives push them up. Learning is a tug-of-war that settles once no point is on the wrong side.</div>`
+  },
+  {
+    title: 'Step 8 — Epoch 4: No Mistakes, So No More Changes',
+    w: [-0.3, 0.2, 0.2], labels: AND, epochs: 4,
+    body: `<p>In epoch 4 every input comes out right:</p>
+      <div class="math-block">(0,0): −0.3 → 0 <span class="good">✓</span>   (0,1): −0.1 → 0 <span class="good">✓</span><br>
+        (1,0): −0.1 → 0 <span class="good">✓</span>   (1,1):  0.1 → 1 <span class="good">✓</span></div>
+      <p>With no mistakes there are no updates, and the weights stay at [−0.3, 0.2, 0.2] for every later epoch. The perceptron has learned AND.</p>
+      <div class="callout"><strong>The perceptron convergence theorem:</strong> if <em>some</em> straight line separates the two classes, this procedure is guaranteed to find one in a finite number of updates. It doesn't promise the line it finds is a good one, only that it separates the training points. Notice how close this line passes to (0, 1), (1, 0) and (1, 1).</div>`
+  },
+  {
+    title: 'Step 9 — Same Rule, New Labels: XOR',
+    w: W_START, labels: XOR, epochs: 0, xor: true,
+    body: `<p>Now change only the labels. <strong>XOR</strong> outputs 1 when exactly one input is 1: (0, 1) and (1, 0) are filled; (0, 0) and (1, 1) are hollow.</p>
+      <p>We start from the same weights and use the same learning rate and the same update rule. Before you press play, look at the four points.</p>
+      <div class="callout"><strong>Predict:</strong> how many epochs will the perceptron need to learn XOR?</div>
+      <p><button class="play" id="play-btn" onclick="playXor()">▶ Play 20 epochs</button></p>`
+  },
+  {
+    title: 'Step 10 — It Never Settles',
+    w: XOR_W[XOR_W.length - 1], labels: XOR, epochs: 20, xor: true, xorDone: true,
+    body: `<p>Twenty epochs later the perceptron is still making mistakes, and it isn't getting better. From epoch 10 on it makes <span class="bad">4 mistakes every epoch</span>, worse than always guessing 0.</p>
+      <p>From epoch 10 the weights cycle through the same four values, over and over:</p>
+      <div class="math-block">start of the epoch: [0.1, −0.1, −0.1]<br>
+        (0,0): sum  0.1 → 1, should be 0 <span class="bad">✗</span> → [0.0, −0.1, −0.1]<br>
+        (0,1): sum −0.2 → 0, should be 1 <span class="bad">✗</span> → [0.1, −0.1,  0.0]<br>
+        (1,0): sum  0.0 → 0, should be 1 <span class="bad">✗</span> → [0.2,  0.0,  0.0]<br>
+        (1,1): sum  0.2 → 1, should be 0 <span class="bad">✗</span> → [0.1, −0.1, −0.1]  (back where it started)</div>
+      <p>Each correction fixes the point in front of it and breaks the next one. The convergence theorem promised nothing here, because its condition, that some straight line separates the classes, doesn't hold.</p>`
+  },
+  {
+    title: 'Step 11 — Try It Yourself',
+    w: [0.0, 0.5, 0.5], labels: XOR, epochs: 20, xor: true, xorDone: true, sliders: true,
+    body: `<p>Is that just bad luck with the starting weights? Set the weights yourself and try to get all four XOR points right. The plot updates as you drag.</p>
+      <div class="try">
+        <label>w₀ (bias) <input type="range" id="s0" min="-1" max="1" step="0.05" value="0" oninput="fromSliders()"><span id="v0"></span></label>
+        <label>w₁ <input type="range" id="s1" min="-1" max="1" step="0.05" value="0.5" oninput="fromSliders()"><span id="v1"></span></label>
+        <label>w₂ <input type="range" id="s2" min="-1" max="1" step="0.05" value="0.5" oninput="fromSliders()"><span id="v2"></span></label>
+      </div>
+      <div class="math-block" id="slider-score"></div>
+      <p>However you set them, the best you can do is 3 out of 4. The filled points sit on one diagonal and the hollow points on the other, and one straight line can't put both diagonals on their own sides.</p>
+      <div class="callout">This is what the notebook means by <em>linearly separable</em>: AND is, XOR isn't. A single perceptron can only learn functions whose classes a straight line can split. The next notebook takes up what to do about it.</div>`
+  },
+];
+
+// ─── Plot geometry ───────────────────────────────────────────────────────────
+const P = {L:50, R:400, T:20, B:350, min:-0.5, max:1.5};
+function sx(x) { return P.L + (x - P.min) / (P.max - P.min) * (P.R - P.L); }
+function sy(y) { return P.B - (y - P.min) / (P.max - P.min) * (P.B - P.T); }
+const fmt = v => (Math.abs(v) < 1e-9 ? 0 : v).toFixed(2).replace(/^(-?)0\./, '$10.');
+const near0 = v => Math.abs(v) < 1e-9;
+
+// The polygon of the plot box where w₀ + w₁x + w₂y > 0 (clip the box against one half-plane).
+function positiveRegion(w) {
+  const box = [[P.min,P.min],[P.max,P.min],[P.max,P.max],[P.min,P.max]];
+  const f = ([x,y]) => w[0] + w[1]*x + w[2]*y;
+  const out = [];
+  for (let i = 0; i < box.length; i++) {
+    const a = box[i], b = box[(i+1) % box.length], fa = f(a), fb = f(b);
+    if (fa > 0) out.push(a);
+    if ((fa > 0) !== (fb > 0) && !near0(fa - fb)) {
+      const t = fa / (fa - fb);
+      out.push([a[0] + t*(b[0]-a[0]), a[1] + t*(b[1]-a[1])]);
+    }
+  }
+  return out;
+}
+
+function predict(w, [x1, x2]) { return w[0] + w[1]*x1 + w[2]*x2 > 1e-9 ? 1 : 0; }
+
+function renderPlot(w, labels, focus) {
+  let s = `<rect width="420" height="400" fill="#10133a"/>`;
+  if (w) {
+    const poly = positiveRegion(w);
+    if (poly.length) s += `<polygon points="${poly.map(([x,y]) => `${sx(x)},${sy(y)}`).join(' ')}" fill="#5f6ad8" opacity="0.35"/>`;
+  }
+  for (let v = 0; v <= 1; v++) {
+    s += `<line x1="${sx(v)}" y1="${P.T}" x2="${sx(v)}" y2="${P.B}" stroke="#262a60" stroke-dasharray="3 4"/>`;
+    s += `<line x1="${P.L}" y1="${sy(v)}" x2="${P.R}" y2="${sy(v)}" stroke="#262a60" stroke-dasharray="3 4"/>`;
+  }
+  if (w && !(near0(w[1]) && near0(w[2]))) {
+    // Draw the boundary w₀ + w₁x + w₂y = 0 across the box.
+    let pts;
+    if (Math.abs(w[2]) > Math.abs(w[1])) pts = [P.min, P.max].map(x => [x, -(w[0] + w[1]*x) / w[2]]);
+    else pts = [P.min, P.max].map(y => [-(w[0] + w[2]*y) / w[1], y]);
+    s += `<line x1="${sx(pts[0][0])}" y1="${sy(pts[0][1])}" x2="${sx(pts[1][0])}" y2="${sy(pts[1][1])}" stroke="#ffd166" stroke-width="3"/>`;
+  }
+  s += `<line x1="${P.L}" y1="${P.B}" x2="${P.R}" y2="${P.B}" stroke="#4a508a" stroke-width="2"/>`;
+  s += `<line x1="${P.L}" y1="${P.T}" x2="${P.L}" y2="${P.B}" stroke="#4a508a" stroke-width="2"/>`;
+  [0, 1].forEach(v => {
+    s += `<text x="${sx(v)}" y="${P.B+18}" text-anchor="middle" font-size="12" fill="#9aa0d0">${v}</text>`;
+    s += `<text x="${P.L-8}" y="${sy(v)+4}" text-anchor="end" font-size="12" fill="#9aa0d0">${v}</text>`;
+  });
+  s += `<text x="${(P.L+P.R)/2}" y="392" text-anchor="middle" font-size="13" fill="#b8bce8" font-weight="700">x₁</text>`;
+  s += `<text x="16" y="${(P.T+P.B)/2}" text-anchor="middle" font-size="13" fill="#b8bce8" font-weight="700" transform="rotate(-90,16,${(P.T+P.B)/2})">x₂</text>`;
+  INPUTS.forEach((p, i) => {
+    const cx = sx(p[0]), cy = sy(p[1]);
+    const wrong = w && predict(w, p) !== labels[i];
+    if (i === focus) s += `<circle cx="${cx}" cy="${cy}" r="22" fill="none" stroke="#ffd166" stroke-width="2" stroke-dasharray="4 3"/>`;
+    s += `<circle cx="${cx}" cy="${cy}" r="12" fill="${labels[i] ? '#f0f2ff' : '#10133a'}" stroke="${wrong ? '#ff5a64' : '#f0f2ff'}" stroke-width="${wrong ? 4 : 2.5}"/>`;
+    s += `<text x="${cx + 18}" y="${cy - 14}" font-size="11" fill="#b8bce8">(${p[0]},${p[1]})${wrong ? ' ✗' : ''}</text>`;
+  });
+  return s;
+}
+
+function renderWeights(w) {
+  const row = document.getElementById('weights-row');
+  row.innerHTML = w ? `<span>w₀ = <b>${fmt(w[0])}</b></span><span>w₁ = <b>${fmt(w[1])}</b></span><span>w₂ = <b>${fmt(w[2])}</b></span>`
+                    : `<span>no weights yet</span>`;
+}
+
+// ─── Mistakes chart ──────────────────────────────────────────────────────────
+function renderErrors(step, xorEpochs) {
+  const C = {L:70, R:930, T:22, B:130};
+  let s = `<rect width="960" height="170" fill="#10133a"/>`;
+  const data = step.xor ? XOR_ERRORS : AND_ERRORS;
+  const shown = step.xor ? (xorEpochs ?? (step.xorDone ? 20 : 0)) : step.epochs;
+  const n = step.xor ? 20 : 4;
+  const slot = (C.R - C.L) / n, bw = Math.min(70, slot * 0.6);
+  const yS = (C.B - C.T) / 4;
+  [0,1,2,3,4].forEach(v => {
+    const y = C.B - v*yS;
+    s += `<line x1="${C.L}" y1="${y}" x2="${C.R}" y2="${y}" stroke="#20245a"/>`;
+    s += `<text x="${C.L-8}" y="${y+4}" text-anchor="end" font-size="10" fill="#9aa0d0">${v}</text>`;
+  });
+  for (let i = 0; i < n; i++) {
+    const x = C.L + i*slot + (slot - bw)/2;
+    if (i < shown) {
+      const h = data[i] * yS;
+      s += `<rect x="${x}" y="${C.B - h}" width="${bw}" height="${Math.max(h, 0)}" fill="${data[i] ? (step.xor ? '#ff5a64' : '#7a84e8') : '#4aaa7a'}" rx="3"/>`;
+      s += `<text x="${x + bw/2}" y="${C.B - h - 5}" text-anchor="middle" font-size="11" font-weight="700" fill="#e0e3ff">${data[i]}</text>`;
+    }
+    s += `<text x="${x + bw/2}" y="${C.B + 16}" text-anchor="middle" font-size="10" fill="#9aa0d0">${i+1}</text>`;
+  }
+  if (!shown) s += `<text x="480" y="80" text-anchor="middle" font-size="14" fill="#5a6098" font-style="italic">${step.xor ? 'Press play to train on XOR' : 'Mistakes are counted at the end of each epoch'}</text>`;
+  s += `<text x="${(C.L+C.R)/2}" y="164" text-anchor="middle" font-size="11" fill="#9aa0d0">epoch${step.xor ? ' (XOR)' : ' (AND)'}</text>`;
+  s += `<text x="14" y="${(C.T+C.B)/2}" text-anchor="middle" font-size="11" fill="#9aa0d0" transform="rotate(-90,14,${(C.T+C.B)/2})">mistakes</text>`;
+  return s;
+}
+
+// ─── Animation ───────────────────────────────────────────────────────────────
+// The line glides from the old weights to the new ones instead of jumping.
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let shownW = null, anim = null, playTimer = null;
+
+function drawFrame(w, step) {
+  document.getElementById('plot').innerHTML = renderPlot(w, step.labels, step.focus);
+  renderWeights(w);
+}
+
+function animateTo(target, step, ms = 700) {
+  cancelAnimationFrame(anim);
+  const start = shownW;
+  if (!target || !start || reduceMotion) { shownW = target; drawFrame(target, step); return; }
+  const t0 = performance.now();
+  const tick = now => {
+    const t = Math.min(1, (now - t0) / ms), e = t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2)/2;
+    shownW = start.map((v, i) => v + (target[i] - v) * e);
+    drawFrame(shownW, step);
+    if (t < 1) anim = requestAnimationFrame(tick); else shownW = target.slice();
+  };
+  anim = requestAnimationFrame(tick);
+}
+
+function playXor() {
+  clearInterval(playTimer);
+  const step = STEPS[currentStep];
+  shownW = W_START.slice(); drawFrame(shownW, step);
+  let i = 0;
+  const btn = document.getElementById('play-btn');
+  if (btn) btn.disabled = true;
+  playTimer = setInterval(() => {
+    if (i >= XOR_W.length) { clearInterval(playTimer); if (btn) { btn.disabled = false; btn.textContent = '↺ Play again'; } return; }
+    const focusStep = Object.assign({}, step, {focus: i % 4});
+    animateTo(XOR_W[i], focusStep, reduceMotion ? 0 : 140);
+    document.getElementById('errors').innerHTML = renderErrors(step, Math.floor((i + 1) / 4));
+    i++;
+  }, reduceMotion ? 60 : 160);
+}
+
+function fromSliders() {
+  const w = [0,1,2].map(i => parseFloat(document.getElementById('s'+i).value));
+  [0,1,2].forEach(i => document.getElementById('v'+i).textContent = fmt(w[i]));
+  shownW = w;
+  drawFrame(w, STEPS[currentStep]);
+  const right = INPUTS.filter((p, i) => predict(w, p) === XOR[i]).length;
+  document.getElementById('slider-score').innerHTML =
+    `${right} of 4 correct` + (right === 3 ? ' — as good as a straight line gets' : '');
+}
+
+// ─── Navigation ──────────────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  clearInterval(playTimer);
+  const step = STEPS[currentStep];
+  document.getElementById('plot-title').textContent = step.xor ? 'Input Space: the XOR Function' : 'Input Space: the AND Function';
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body;
+  document.getElementById('errors').innerHTML = renderErrors(step);
+  document.getElementById('step-counter').textContent = `Step ${currentStep+1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+  if (step.sliders) { fromSliders(); return; }
+  // A step that makes an update starts from the weights before it, so the line visibly moves.
+  if (step.moved) { shownW = step.from.slice(); drawFrame(shownW, step); }
+  animateTo(step.w, step);
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>

@@ -216,6 +216,11 @@ chapters:
               The fit to the training data keeps improving and the curves get wigglier. Past some point the extra
               wiggles follow noise rather than signal, which is the bias-variance tradeoff from *What is
               Statistical Learning?*. Try a very large number of knots and look at the ends of the curve.
+      - exhibit: week_3/training_demonstrations/gam_training_walkthrough.html
+        title: How a GAM Learns
+        intro: |
+          The notebook's GAM, taken apart: knots, the bump functions they produce, the weights a regression
+          picks for each bump, and how the weighted bumps add up to each predictor's curve.
       - exhibit: week_3/training_demonstrations/lda_training_walkthrough.html
         title: How LDA Learns
         intro: |
@@ -261,6 +266,11 @@ chapters:
               About **37%**. Each point has a (99/100) chance of being missed on each draw, and
               (0.99)<sup>100</sup> ≈ 0.366, close to 1/e. Those left-out points are a free test set for that
               bootstrap sample, which random forests use later in the course.
+      - exhibit: week_4/training_demonstrations/cross_validation_walkthrough.html
+        title: How Cross-Validation Works
+        intro: |
+          Five-fold cross-validation on 20 points, one round at a time, then the same folds used to compare
+          polynomials of degree 1 to 9.
       - notebook: week_4/15_linear_model_selection_and_regularization.ipynb
         predictions:
           - before: "### The Lasso"
@@ -403,6 +413,11 @@ chapters:
               Yes, the bias. OR and AND draw parallel lines through the same space: AND needs the line pushed
               farther out, so that only (1, 1) is on the positive side. The section *OR vs AND: Same Weights,
               Different Bias* shows it.
+      - exhibit: week_5/training_demonstrations/perceptron_training_walkthrough.html
+        title: How a Perceptron Learns
+        intro: |
+          Every update of a perceptron learning AND, with the line moving after each mistake. Then the same rule
+          on XOR, and a chance to set the weights yourself.
       - notebook: week_5/20_XOR_example.ipynb
       - notebook: week_5/21_neural_networks.ipynb
         predictions:
@@ -562,6 +577,11 @@ chapters:
       - notebook: week_8/31_computer_vision.ipynb
         title: Computer Vision
         optional: true
+      - exhibit: week_8/training_demonstrations/cnn_training_walkthrough.html
+        title: How a Convolutional Network Learns
+        intro: |
+          A network small enough to follow by hand: one 3×3 filter learning to tell horizontal bars from vertical
+          ones, through convolution, ReLU, max pooling, backpropagation and 60 epochs of training.
       - notebook: week_8/32_natural_language_processing.ipynb
         title: Natural Language Processing
         optional: true

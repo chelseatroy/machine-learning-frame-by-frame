@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How a Convolutional Network Learns — Step by Step</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#f3f6f9; color:#0f1e2c; }
+header { background:linear-gradient(135deg,#24527a,#10283e); color:white; padding:18px 36px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.3); }
+header h1 { font-size:1.45rem; font-weight:700; letter-spacing:-0.3px; }
+#step-counter { background:rgba(255,255,255,0.18); padding:5px 16px; border-radius:20px; font-size:0.88rem; font-weight:600; }
+.content { max-width:1120px; margin:0 auto; padding:20px 24px 80px; }
+.main-row { display:flex; gap:20px; margin-bottom:20px; }
+.panel { background:#ffffff; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.1); overflow:hidden; }
+.panel-header { background:#dce7f1; border-bottom:1px solid #94b4d0; padding:10px 18px; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#24527a; }
+#plot-panel { flex:0 0 440px; }
+#plot-panel svg { display:block; }
+#explain-panel { flex:1; display:flex; flex-direction:column; }
+#explain-content { padding:18px 22px; flex:1; }
+#step-title { font-size:1.18rem; font-weight:700; color:#1a4266; margin-bottom:13px; line-height:1.3; }
+#step-body { font-size:0.93rem; line-height:1.75; color:#1c2e40; }
+#step-body p { margin-bottom:11px; }
+#step-body ul, #step-body ol { margin:6px 0 11px 22px; }
+#step-body li { margin-bottom:3px; }
+.math-block { background:#e8eff6; border-left:3px solid #24527a; padding:11px 15px; margin:11px 0; font-family:'Menlo','Courier New',monospace; font-size:0.84rem; line-height:1.8; border-radius:0 6px 6px 0; color:#10283e; white-space:pre-wrap; }
+.good { color:#1a7840; font-weight:700; }
+.bad { color:#c0303a; font-weight:700; }
+.callout { background:#dce7f1; border-radius:8px; padding:9px 14px; margin-top:10px; font-size:0.88rem; color:#1a4266; line-height:1.6; }
+.btns { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
+.btns button, .play { border:1.5px solid #24527a; background:white; color:#24527a; font-weight:700; padding:6px 12px; border-radius:7px; cursor:pointer; font-size:0.85rem; }
+.btns button.on, .play { background:#24527a; color:white; }
+.play:disabled { opacity:0.5; cursor:default; }
+#chart-panel { margin-bottom:20px; }
+#chart-panel svg { display:block; width:100%; }
+.nav-bar { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:20px; padding:12px 0 16px; background:#f3f6f9; border-top:1px solid #94b4d0; z-index:100; }
+.nav-bar button { background:#24527a; color:white; border:none; padding:11px 30px; font-size:0.97rem; font-weight:600; border-radius:8px; cursor:pointer; transition:background 0.15s,transform 0.1s; }
+.nav-bar button:hover { background:#10283e; transform:translateY(-1px); }
+.nav-bar button:disabled { background:#a8c0d6; cursor:default; transform:none; }
+.dots { display:flex; gap:7px; align-items:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#c4d4e2; transition:background 0.2s; }
+.dot.active { background:#24527a; transform:scale(1.3); }
+.dot.done   { background:#4aaa7a; }
+@media (max-width: 880px) { .main-row { flex-direction:column; } #plot-panel { flex:none; align-self:center; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>How a Convolutional Network Learns — Step by Step</h1>
+  <div id="step-counter">Step 1 of 10</div>
+</header>
+
+<div class="content">
+  <div class="main-row">
+    <div class="panel" id="plot-panel">
+      <div class="panel-header" id="plot-title">The Network</div>
+      <svg id="net" width="440" height="480" viewBox="0 0 440 480"></svg>
+    </div>
+    <div class="panel" id="explain-panel">
+      <div class="panel-header">What the Network Is Doing</div>
+      <div id="explain-content">
+        <div id="step-title"></div>
+        <div id="step-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="chart-panel">
+    <div class="panel-header" id="chart-title"></div>
+    <svg id="chart" viewBox="0 0 960 190"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button id="prev-btn" onclick="changeStep(-1)" disabled>← Previous</button>
+    <div class="dots" id="dots"></div>
+    <button id="next-btn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+// ─── Data and training run ───────────────────────────────────────────────────
+// A tiny network trained in numpy (full-batch gradient descent, learning rate 0.5, 60 epochs):
+//   6×6 image → one 3×3 filter + bias → 4×4 feature map → ReLU → 2×2 max pooling → 4 numbers
+//   → weighted sum + bias → sigmoid → P(horizontal bar).
+// Binary cross-entropy loss. D.hist holds the parameters, loss, accuracy and each training image's P(horizontal)
+// after every epoch (hist[0] = the random start). D.g0 is the gradient from training image 1 alone at the start;
+// D.G1 the gradient averaged over all 8 images, which is what epoch 1 actually applies.
+const D = {"train":[{"im":[[0,0,0,0,0,0],[1,1,1,1,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]],"y":1},{"im":[[0,0,0,0,0,0],[0,1,0,0,0,0],[0,1,0,0,0,0],[0,1,0,0,0,0],[0,1,0,0,0,0],[0,0,0,0,0,0]],"y":0},{"im":[[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,1,1,1,1],[0,0,0,0,0,0],[0,0,0,0,0,0]],"y":1},{"im":[[0,0,0,0,1,0],[0,0,0,0,1,0],[0,0,0,0,1,0],[0,0,0,0,1,0],[0,0,0,0,0,0],[0,0,0,0,0,0]],"y":0},{"im":[[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,1,1,1,1,0],[0,0,0,0,0,0]],"y":1},{"im":[[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,1,0,0,0],[0,0,1,0,0,0],[0,0,1,0,0,0],[0,0,1,0,0,0]],"y":0},{"im":[[0,1,1,1,1,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]],"y":1},{"im":[[0,0,0,0,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,0,0,0]],"y":0}],"test":[{"im":[[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,1,1,1,1]],"y":1},{"im":[[0,0,0,0,0,0],[0,0,0,0,0,0],[1,0,0,0,0,0],[1,0,0,0,0,0],[1,0,0,0,0,0],[1,0,0,0,0,0]],"y":0}],"hist":[{"K":[[0.11,-0.0,-0.16],[-0.68,0.01,0.28],[0.31,-0.16,0.67]],"b":0.1,"w":[0.97,-0.11,-0.08,0.48],"c":0.0,"loss":0.7819,"acc":0.5,"p":[0.516,0.507,0.654,0.524,0.612,0.721,0.528,0.731]},{"K":[[0.143,0.014,-0.125],[-0.68,-0.011,0.185],[0.322,-0.153,0.621]],"b":0.063,"w":[0.895,-0.126,-0.131,0.489],"c":-0.05,"loss":0.7339,"acc":0.75,"p":[0.508,0.491,0.615,0.491,0.576,0.649,0.508,0.66]},{"K":[[0.202,0.057,-0.059],[-0.68,-0.027,0.109],[0.334,-0.146,0.59]],"b":0.05,"w":[0.846,-0.131,-0.163,0.507],"c":-0.081,"loss":0.6934,"acc":0.75,"p":[0.527,0.481,0.612,0.479,0.56,0.602,0.527,0.618]},{"K":[[0.257,0.081,0.02],[-0.68,-0.042,0.056],[0.345,-0.14,0.569]],"b":0.044,"w":[0.819,-0.128,-0.19,0.529],"c":-0.106,"loss":0.6645,"acc":0.75,"p":[0.547,0.474,0.617,0.475,0.55,0.571,0.547,0.592]},{"K":[[0.309,0.099,0.058],[-0.68,-0.056,0.015],[0.356,-0.133,0.553]],"b":0.039,"w":[0.807,-0.12,-0.215,0.555],"c":-0.129,"loss":0.6481,"acc":0.75,"p":[0.559,0.472,0.62,0.473,0.544,0.548,0.557,0.576]},{"K":[[0.34,0.115,0.097],[-0.699,-0.07,-0.023],[0.348,-0.127,0.541]],"b":0.017,"w":[0.803,-0.109,-0.235,0.583],"c":-0.151,"loss":0.6349,"acc":0.75,"p":[0.565,0.462,0.62,0.467,0.533,0.53,0.562,0.561]},{"K":[[0.373,0.13,0.137],[-0.719,-0.083,-0.032],[0.339,-0.119,0.532]],"b":-0.002,"w":[0.807,-0.092,-0.251,0.613],"c":-0.17,"loss":0.6236,"acc":0.75,"p":[0.574,0.455,0.625,0.464,0.525,0.517,0.571,0.552]},{"K":[[0.425,0.163,0.16],[-0.719,-0.097,-0.041],[0.351,-0.11,0.525]],"b":0.008,"w":[0.814,-0.074,-0.267,0.645],"c":-0.188,"loss":0.6151,"acc":0.75,"p":[0.596,0.463,0.643,0.47,0.528,0.522,0.593,0.553]},{"K":[[0.435,0.176,0.2],[-0.761,-0.112,-0.049],[0.321,-0.101,0.518]],"b":-0.017,"w":[0.823,-0.055,-0.282,0.675],"c":-0.211,"loss":0.6022,"acc":0.75,"p":[0.601,0.444,0.645,0.469,0.518,0.5,0.598,0.543]},{"K":[[0.488,0.208,0.221],[-0.761,-0.127,-0.057],[0.333,-0.09,0.514]],"b":-0.008,"w":[0.836,-0.033,-0.296,0.707],"c":-0.231,"loss":0.5923,"acc":0.75,"p":[0.624,0.448,0.665,0.474,0.519,0.505,0.622,0.545]},{"K":[[0.496,0.238,0.239],[-0.806,-0.143,-0.065],[0.301,-0.079,0.508]],"b":-0.047,"w":[0.849,-0.012,-0.311,0.738],"c":-0.256,"loss":0.5795,"acc":0.875,"p":[0.628,0.433,0.663,0.47,0.509,0.484,0.627,0.53]},{"K":[[0.551,0.27,0.257],[-0.806,-0.159,-0.073],[0.314,-0.066,0.505]],"b":-0.04,"w":[0.867,0.014,-0.323,0.771],"c":-0.277,"loss":0.5666,"acc":0.875,"p":[0.653,0.43,0.686,0.477,0.511,0.484,0.654,0.533]},{"K":[[0.557,0.277,0.295],[-0.853,-0.176,-0.082],[0.281,-0.052,0.501]],"b":-0.084,"w":[0.885,0.039,-0.335,0.804],"c":-0.304,"loss":0.5562,"acc":0.75,"p":[0.657,0.423,0.683,0.473,0.5,0.465,0.66,0.514]},{"K":[[0.613,0.309,0.31],[-0.853,-0.193,-0.091],[0.295,-0.036,0.5]],"b":-0.079,"w":[0.905,0.066,-0.344,0.838],"c":-0.327,"loss":0.5402,"acc":0.875,"p":[0.684,0.416,0.706,0.477,0.502,0.462,0.688,0.516]},{"K":[[0.666,0.312,0.321],[-0.853,-0.236,-0.101],[0.31,-0.045,0.497]],"b":-0.106,"w":[0.925,0.092,-0.353,0.872],"c":-0.356,"loss":0.5292,"acc":0.75,"p":[0.696,0.414,0.715,0.472,0.496,0.456,0.702,0.503]},{"K":[[0.65,0.36,0.33],[-0.923,-0.236,-0.112],[0.255,-0.027,0.494]],"b":-0.159,"w":[0.946,0.118,-0.36,0.907],"c":-0.384,"loss":0.5217,"acc":0.875,"p":[0.697,0.405,0.707,0.466,0.481,0.437,0.705,0.485]},{"K":[[0.706,0.383,0.367],[-0.923,-0.236,-0.123],[0.272,-0.008,0.494]],"b":-0.139,"w":[0.971,0.147,-0.364,0.941],"c":-0.408,"loss":0.5038,"acc":0.875,"p":[0.733,0.399,0.74,0.478,0.487,0.435,0.744,0.491]},{"K":[[0.758,0.353,0.397],[-0.923,-0.285,-0.136],[0.289,-0.015,0.491]],"b":-0.176,"w":[0.991,0.173,-0.369,0.974],"c":-0.44,"loss":0.4936,"acc":0.875,"p":[0.739,0.392,0.743,0.469,0.479,0.421,0.752,0.48]},{"K":[[0.811,0.399,0.398],[-0.923,-0.285,-0.15],[0.307,0.007,0.489]],"b":-0.164,"w":[1.013,0.198,-0.373,1.009],"c":-0.469,"loss":0.48,"acc":0.875,"p":[0.769,0.389,0.771,0.47,0.484,0.427,0.783,0.484]},{"K":[[0.78,0.413,0.423],[-1.002,-0.285,-0.165],[0.246,0.045,0.485]],"b":-0.24,"w":[1.032,0.221,-0.377,1.041],"c":-0.505,"loss":0.471,"acc":0.875,"p":[0.755,0.376,0.754,0.449,0.463,0.392,0.772,0.456]},{"K":[[0.833,0.46,0.422],[-1.002,-0.285,-0.181],[0.266,0.087,0.486]],"b":-0.226,"w":[1.057,0.249,-0.376,1.075],"c":-0.531,"loss":0.456,"acc":0.875,"p":[0.787,0.376,0.793,0.461,0.474,0.393,0.804,0.464]},{"K":[[0.88,0.417,0.444],[-1.002,-0.339,-0.199],[0.286,0.072,0.482]],"b":-0.279,"w":[1.077,0.273,-0.375,1.107],"c":-0.566,"loss":0.4432,"acc":0.875,"p":[0.784,0.362,0.783,0.435,0.461,0.374,0.803,0.437]},{"K":[[0.93,0.462,0.437],[-1.002,-0.339,-0.217],[0.308,0.115,0.482]],"b":-0.271,"w":[1.102,0.3,-0.371,1.141],"c":-0.593,"loss":0.4243,"acc":0.875,"p":[0.811,0.356,0.818,0.439,0.474,0.375,0.831,0.431]},{"K":[[0.975,0.471,0.454],[-1.002,-0.339,-0.236],[0.33,0.156,0.478]],"b":-0.273,"w":[1.124,0.324,-0.365,1.174],"c":-0.627,"loss":0.4131,"acc":0.875,"p":[0.829,0.353,0.842,0.436,0.483,0.378,0.849,0.435]},{"K":[[0.93,0.476,0.467],[-1.087,-0.339,-0.257],[0.266,0.197,0.471]],"b":-0.368,"w":[1.143,0.345,-0.358,1.206],"c":-0.665,"loss":0.4051,"acc":0.875,"p":[0.804,0.34,0.815,0.395,0.454,0.341,0.828,0.397]},{"K":[[0.978,0.49,0.486],[-1.087,-0.339,-0.277],[0.299,0.243,0.473]],"b":-0.352,"w":[1.171,0.373,-0.347,1.24],"c":-0.688,"loss":0.3905,"acc":0.875,"p":[0.833,0.342,0.852,0.403,0.476,0.34,0.856,0.413]},{"K":[[1.02,0.438,0.497],[-1.087,-0.399,-0.3],[0.332,0.227,0.468]],"b":-0.409,"w":[1.194,0.395,-0.336,1.272],"c":-0.72,"loss":0.3789,"acc":0.875,"p":[0.823,0.327,0.839,0.376,0.465,0.324,0.85,0.377]},{"K":[[1.065,0.479,0.482],[-1.087,-0.399,-0.323],[0.367,0.274,0.468]],"b":-0.397,"w":[1.221,0.422,-0.321,1.306],"c":-0.744,"loss":0.3565,"acc":0.875,"p":[0.849,0.322,0.873,0.369,0.49,0.325,0.874,0.369]},{"K":[[1.104,0.516,0.46],[-1.087,-0.399,-0.347],[0.402,0.319,0.464]],"b":-0.395,"w":[1.245,0.446,-0.304,1.34],"c":-0.774,"loss":0.3452,"acc":1.0,"p":[0.866,0.324,0.895,0.37,0.511,0.33,0.888,0.371]},{"K":[[1.111,0.457,0.464],[-1.115,-0.459,-0.373],[0.4,0.301,0.455]],"b":-0.499,"w":[1.267,0.468,-0.285,1.371],"c":-0.808,"loss":0.3388,"acc":0.875,"p":[0.836,0.308,0.859,0.313,0.476,0.305,0.864,0.318]},{"K":[[1.155,0.499,0.478],[-1.115,-0.459,-0.396],[0.439,0.352,0.483]],"b":-0.43,"w":[1.297,0.496,-0.261,1.406],"c":-0.826,"loss":0.3224,"acc":1.0,"p":[0.88,0.316,0.914,0.34,0.535,0.328,0.903,0.357]},{"K":[[1.096,0.5,0.476],[-1.206,-0.459,-0.424],[0.373,0.395,0.471]],"b":-0.543,"w":[1.317,0.516,-0.24,1.436],"c":-0.862,"loss":0.3182,"acc":0.875,"p":[0.845,0.297,0.882,0.297,0.493,0.297,0.874,0.297]},{"K":[[1.138,0.541,0.512],[-1.206,-0.459,-0.424],[0.415,0.446,0.522]],"b":-0.451,"w":[1.346,0.544,-0.215,1.469],"c":-0.879,"loss":0.304,"acc":1.0,"p":[0.894,0.312,0.94,0.341,0.572,0.306,0.918,0.367]},{"K":[[1.166,0.468,0.502],[-1.206,-0.527,-0.458],[0.451,0.419,0.504]],"b":-0.542,"w":[1.362,0.559,-0.196,1.497],"c":-0.92,"loss":0.2881,"acc":1.0,"p":[0.866,0.285,0.914,0.286,0.54,0.285,0.895,0.286]},{"K":[[1.203,0.504,0.506],[-1.206,-0.527,-0.485],[0.491,0.466,0.524]],"b":-0.486,"w":[1.388,0.583,-0.17,1.529],"c":-0.942,"loss":0.2656,"acc":1.0,"p":[0.897,0.281,0.947,0.294,0.601,0.291,0.921,0.296]},{"K":[[1.142,0.531,0.471],[-1.294,-0.527,-0.515],[0.428,0.507,0.509]],"b":-0.601,"w":[1.408,0.601,-0.146,1.559],"c":-0.975,"loss":0.2766,"acc":1.0,"p":[0.863,0.274,0.921,0.274,0.554,0.274,0.893,0.274]},{"K":[[1.18,0.568,0.503],[-1.294,-0.527,-0.515],[0.47,0.556,0.558]],"b":-0.514,"w":[1.433,0.625,-0.12,1.59],"c":-0.996,"loss":0.258,"acc":1.0,"p":[0.906,0.292,0.962,0.298,0.641,0.28,0.93,0.316]},{"K":[[1.205,0.486,0.498],[-1.294,-0.605,-0.541],[0.505,0.517,0.545]],"b":-0.609,"w":[1.449,0.639,-0.099,1.616],"c":-1.035,"loss":0.2521,"acc":1.0,"p":[0.875,0.262,0.94,0.262,0.603,0.262,0.906,0.262]},{"K":[[1.24,0.52,0.527],[-1.294,-0.605,-0.541],[0.545,0.562,0.59]],"b":-0.53,"w":[1.473,0.661,-0.073,1.646],"c":-1.058,"loss":0.226,"acc":1.0,"p":[0.912,0.258,0.97,0.264,0.685,0.277,0.937,0.27]},{"K":[[1.263,0.543,0.513],[-1.294,-0.605,-0.575],[0.566,0.597,0.567]],"b":-0.542,"w":[1.489,0.675,-0.051,1.672],"c":-1.094,"loss":0.2149,"acc":1.0,"p":[0.917,0.251,0.973,0.251,0.697,0.27,0.94,0.251]},{"K":[[1.285,0.539,0.532],[-1.294,-0.605,-0.575],[0.586,0.606,0.601]],"b":-0.548,"w":[1.505,0.69,-0.028,1.697],"c":-1.128,"loss":0.2105,"acc":1.0,"p":[0.922,0.252,0.978,0.246,0.721,0.276,0.945,0.26]},{"K":[[1.214,0.56,0.515],[-1.386,-0.605,-0.609],[0.513,0.612,0.599]],"b":-0.659,"w":[1.519,0.703,-0.006,1.721],"c":-1.166,"loss":0.2173,"acc":1.0,"p":[0.89,0.238,0.962,0.238,0.66,0.238,0.921,0.238]},{"K":[[1.245,0.59,0.54],[-1.386,-0.605,-0.609],[0.551,0.654,0.641]],"b":-0.587,"w":[1.539,0.721,0.018,1.747],"c":-1.19,"loss":0.2015,"acc":1.0,"p":[0.922,0.248,0.981,0.241,0.738,0.253,0.945,0.257]},{"K":[[1.265,0.509,0.558],[-1.386,-0.68,-0.609],[0.581,0.587,0.672]],"b":-0.66,"w":[1.553,0.733,0.037,1.769],"c":-1.226,"loss":0.1974,"acc":1.0,"p":[0.899,0.227,0.972,0.227,0.712,0.23,0.931,0.227]},{"K":[[1.293,0.537,0.581],[-1.386,-0.68,-0.609],[0.615,0.623,0.687]],"b":-0.618,"w":[1.572,0.75,0.059,1.793],"c":-1.253,"loss":0.1844,"acc":1.0,"p":[0.922,0.222,0.983,0.227,0.763,0.242,0.948,0.234]},{"K":[[1.314,0.558,0.562],[-1.386,-0.68,-0.644],[0.643,0.653,0.657]],"b":-0.627,"w":[1.586,0.762,0.078,1.815],"c":-1.287,"loss":0.1738,"acc":1.0,"p":[0.926,0.216,0.984,0.216,0.773,0.227,0.951,0.216]},{"K":[[1.334,0.578,0.579],[-1.386,-0.68,-0.644],[0.66,0.682,0.664]],"b":-0.611,"w":[1.6,0.775,0.097,1.835],"c":-1.318,"loss":0.1658,"acc":1.0,"p":[0.937,0.211,0.988,0.211,0.799,0.238,0.959,0.211]},{"K":[[1.35,0.595,0.593],[-1.386,-0.68,-0.644],[0.673,0.685,0.69]],"b":-0.603,"w":[1.611,0.785,0.115,1.854],"c":-1.353,"loss":0.1673,"acc":1.0,"p":[0.944,0.215,0.991,0.21,0.816,0.252,0.964,0.232]},{"K":[[1.275,0.61,0.568],[-1.476,-0.68,-0.681],[0.593,0.709,0.652]],"b":-0.73,"w":[1.621,0.793,0.131,1.871],"c":-1.392,"loss":0.1702,"acc":1.0,"p":[0.91,0.199,0.98,0.199,0.742,0.199,0.941,0.199]},{"K":[[1.3,0.635,0.588],[-1.476,-0.68,-0.681],[0.627,0.744,0.687]],"b":-0.669,"w":[1.638,0.807,0.151,1.893],"c":-1.415,"loss":0.1583,"acc":1.0,"p":[0.933,0.204,0.989,0.199,0.806,0.216,0.958,0.208]},{"K":[[1.317,0.583,0.603],[-1.476,-0.75,-0.681],[0.652,0.678,0.713]],"b":-0.717,"w":[1.649,0.818,0.167,1.91],"c":-1.447,"loss":0.1538,"acc":1.0,"p":[0.922,0.19,0.986,0.19,0.787,0.19,0.951,0.19]},{"K":[[1.339,0.604,0.621],[-1.476,-0.75,-0.681],[0.68,0.708,0.743]],"b":-0.666,"w":[1.664,0.83,0.185,1.93],"c":-1.473,"loss":0.1438,"acc":1.0,"p":[0.94,0.187,0.992,0.189,0.836,0.209,0.963,0.191]},{"K":[[1.355,0.62,0.599],[-1.476,-0.75,-0.716],[0.692,0.731,0.71]],"b":-0.693,"w":[1.675,0.84,0.2,1.946],"c":-1.504,"loss":0.139,"acc":1.0,"p":[0.938,0.182,0.991,0.182,0.83,0.191,0.962,0.182]},{"K":[[1.372,0.637,0.613],[-1.476,-0.75,-0.716],[0.715,0.735,0.734]],"b":-0.672,"w":[1.687,0.85,0.216,1.962],"c":-1.533,"loss":0.1326,"acc":1.0,"p":[0.947,0.178,0.994,0.178,0.853,0.199,0.968,0.178]},{"K":[[1.386,0.651,0.624],[-1.476,-0.75,-0.716],[0.725,0.735,0.755]],"b":-0.669,"w":[1.696,0.858,0.23,1.977],"c":-1.564,"loss":0.1283,"acc":1.0,"p":[0.952,0.173,0.995,0.173,0.864,0.203,0.971,0.173]},{"K":[[1.399,0.664,0.635],[-1.476,-0.75,-0.716],[0.733,0.755,0.753]],"b":-0.668,"w":[1.705,0.866,0.243,1.99],"c":-1.595,"loss":0.124,"acc":1.0,"p":[0.956,0.169,0.995,0.169,0.872,0.199,0.974,0.17]},{"K":[[1.411,0.625,0.611],[-1.476,-0.801,-0.748],[0.74,0.701,0.739]],"b":-0.754,"w":[1.713,0.872,0.256,2.004],"c":-1.627,"loss":0.1264,"acc":1.0,"p":[0.939,0.164,0.991,0.164,0.832,0.164,0.963,0.164]},{"K":[[1.427,0.642,0.625],[-1.476,-0.801,-0.748],[0.764,0.726,0.764]],"b":-0.712,"w":[1.725,0.882,0.271,2.02],"c":-1.651,"loss":0.1195,"acc":1.0,"p":[0.951,0.162,0.995,0.161,0.868,0.182,0.971,0.163]},{"K":[[1.368,0.656,0.636],[-1.549,-0.801,-0.748],[0.701,0.746,0.765]],"b":-0.781,"w":[1.734,0.89,0.284,2.033],"c":-1.679,"loss":0.1217,"acc":1.0,"p":[0.936,0.157,0.992,0.157,0.837,0.157,0.963,0.157]},{"K":[[1.386,0.673,0.65],[-1.549,-0.801,-0.748],[0.725,0.771,0.789]],"b":-0.738,"w":[1.747,0.9,0.299,2.048],"c":-1.701,"loss":0.1133,"acc":1.0,"p":[0.949,0.154,0.995,0.154,0.873,0.166,0.971,0.154]},{"K":[[1.399,0.687,0.661],[-1.549,-0.801,-0.748],[0.744,0.79,0.791]],"b":-0.723,"w":[1.756,0.908,0.311,2.061],"c":-1.727,"loss":0.1087,"acc":1.0,"p":[0.956,0.151,0.996,0.151,0.888,0.169,0.975,0.151]}],"f0":{"z":[[-0.29,-0.29,-0.57,-0.58],[0.05,0.05,0.21,0.21],[0.1,0.1,0.1,0.1],[0.1,0.1,0.1,0.1]],"a":[[0.0,0.0,0.0,0.0],[0.05,0.05,0.21,0.21],[0.1,0.1,0.1,0.1],[0.1,0.1,0.1,0.1]],"pool":[[0.05,0.21],[0.1,0.1]],"arg":[[1,0],[1,2],[2,0],[2,2]],"s":0.065,"p":0.516},"g0":{"K":[[-0.4159,-0.4159,-0.4691],[0.0,0.0,0.0],[0.0,0.0,0.0]],"b":-0.6094,"w":[-0.0242,-0.1016,-0.0484,-0.0484],"contrib":[[1,0,-0.4691],[1,2,0.0532],[2,0,0.0387],[2,2,-0.2322]]},"G1":{"K":[[-0.0662,-0.0275,-0.0697],[0.0,0.0423,0.1893],[-0.0246,-0.0147,0.0978]],"b":0.0737},"lr":0.5,"fin":[{"z":[[-3.821,-3.821,-3.073,-2.272],[2.025,2.025,1.364,0.677],[-0.723,-0.723,-0.723,-0.723],[-0.723,-0.723,-0.723,-0.723]],"a":[[0.0,0.0,0.0,0.0],[2.025,2.025,1.364,0.677],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0]],"pool":[[2.025,1.364],[0.0,0.0]],"arg":[[1,0],[1,2],[2,0],[2,2]],"s":3.067,"p":0.956},{"z":[[-0.733,-1.528,-0.723,-0.723],[-0.046,-0.129,-0.723,-0.723],[-0.046,-0.129,-0.723,-0.723],[-0.836,-0.872,-0.723,-0.723]],"a":[[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0]],"pool":[[0.0,0.0],[0.0,0.0]],"arg":[[0,0],[0,2],[2,0],[2,2]],"s":-1.727,"p":0.151},{"z":[[-0.723,-0.723,-0.723,-0.723],[0.068,0.858,1.602,1.602],[-1.471,-2.272,-3.821,-3.821],[-0.062,0.625,2.025,2.025]],"a":[[0.0,0.0,0.0,0.0],[0.068,0.858,1.602,1.602],[0.0,0.0,0.0,0.0],[0.0,0.625,2.025,2.025]],"pool":[[0.858,1.602],[0.625,2.025]],"arg":[[1,1],[1,2],[3,1],[3,2]],"s":5.603,"p":0.996},{"z":[[-0.723,-0.723,-0.02,-0.046],[-0.723,-0.723,-0.02,-0.046],[-0.723,-0.723,-0.81,-0.836],[-0.723,-0.723,-0.062,-0.036]],"a":[[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0]],"pool":[[0.0,0.0],[0.0,0.0]],"arg":[[0,0],[0,2],[2,0],[2,2]],"s":-1.727,"p":0.151},{"z":[[-0.723,-0.723,-0.723,-0.723],[-0.723,-0.723,-0.723,-0.723],[0.858,1.602,1.602,0.811],[-2.272,-3.821,-3.821,-3.073]],"a":[[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.858,1.602,1.602,0.811],[0.0,0.0,0.0,0.0]],"pool":[[0.0,0.0],[1.602,1.602]],"arg":[[0,0],[0,2],[2,1],[2,2]],"s":2.073,"p":0.888},{"z":[[0.068,0.067,0.021,-0.723],[-0.681,-0.733,-1.528,-0.723],[-0.02,-0.046,-0.129,-0.723],[-0.02,-0.046,-0.129,-0.723]],"a":[[0.068,0.067,0.021,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0]],"pool":[[0.068,0.021],[0.0,0.0]],"arg":[[0,0],[0,2],[2,0],[2,2]],"s":-1.59,"p":0.169},{"z":[[0.625,2.025,2.025,1.364],[-0.723,-0.723,-0.723,-0.723],[-0.723,-0.723,-0.723,-0.723],[-0.723,-0.723,-0.723,-0.723]],"a":[[0.625,2.025,2.025,1.364],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0]],"pool":[[2.025,2.025],[0.0,0.0]],"arg":[[0,1],[0,2],[2,0],[2,2]],"s":3.668,"p":0.975},{"z":[[-0.723,-0.681,-0.733,-1.528],[-0.723,-0.02,-0.046,-0.129],[-0.723,-0.02,-0.046,-0.129],[-0.723,-0.81,-0.836,-0.872]],"a":[[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0]],"pool":[[0.0,0.0],[0.0,0.0]],"arg":[[0,0],[0,2],[2,0],[2,2]],"s":-1.727,"p":0.151},{"z":[[-0.723,-0.723,-0.723,-0.723],[-0.723,-0.723,-0.723,-0.723],[-0.723,-0.723,-0.723,-0.723],[0.068,0.858,1.602,1.602]],"a":[[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.068,0.858,1.602,1.602]],"pool":[[0.0,0.0],[0.858,1.602]],"arg":[[0,0],[0,2],[3,1],[3,2]],"s":1.842,"p":0.863},{"z":[[0.021,-0.723,-0.723,-0.723],[-1.528,-0.723,-0.723,-0.723],[-0.129,-0.723,-0.723,-0.723],[-0.129,-0.723,-0.723,-0.723]],"a":[[0.021,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0]],"pool":[[0.021,0.0],[0.0,0.0]],"arg":[[0,0],[0,2],[2,0],[2,2]],"s":-1.691,"p":0.156}],"testp0":[0.614,0.605]};
+const IMGS = D.train.map(t => t.im).concat(D.test.map(t => t.im));
+const LABELS = D.train.map(t => t.y).concat(D.test.map(t => t.y));
+const POS = []; for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) POS.push([r, c]);
+
+// The forward pass, the same arithmetic as the numpy code.
+function forward(im, P) {
+  const z = POS.reduce((m, [r, c]) => { let s = P.b; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) s += im[r + i][c + j] * P.K[i][j]; m[r][c] = s; return m; }, [[], [], [], []]);
+  const a = z.map(row => row.map(v => Math.max(v, 0)));
+  const pool = [], arg = [];
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    let best = -1, br = 0, bc = 0;
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) if (a[2 * i + r][2 * j + c] > best) { best = a[2 * i + r][2 * j + c]; br = 2 * i + r; bc = 2 * j + c; }
+    pool.push(best); arg.push([br, bc]);
+  }
+  const s = pool.reduce((acc, v, n) => acc + v * P.w[n], P.c);
+  return {z, a, pool, arg, s, p: 1 / (1 + Math.exp(-s))};
+}
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+// net: what the network diagram shows. chart: what the bottom panel shows.
+const P0 = D.hist[0];
+const F0 = forward(IMGS[0], P0);
+const f = (v, d = 2) => (v >= 0 ? ' ' : '') + v.toFixed(d);
+const STEPS = [
+  {
+    title: 'Step 1 — The Task: Horizontal or Vertical?',
+    net: {img: 0, only: 'image'}, chart: 'gallery',
+    body: `<p>To see a convolutional network learn, we'll give it a job small enough to follow by hand: look at a 6×6 image and decide whether it shows a <strong>horizontal bar</strong> or a <strong>vertical bar</strong>.</p>
+      <p>The 8 training images are below. The bars sit in different places, so the network can't just check one spot in the image. It has to recognize the <em>shape</em> wherever it appears.</p>
+      <p>To the network an image is just numbers: 1 for a lit pixel, 0 for a dark one. The first training image (above) has a bar along its second row.</p>`
+  },
+  {
+    title: 'Step 2 — The Network: 15 Numbers to Learn',
+    net: {img: 0, P: P0}, chart: 'gallery',
+    body: `<p>The network has four stages, the same ones the notebook stacks up for MNIST, just tiny:</p>
+      <ol>
+        <li><strong>Convolution:</strong> one 3×3 <strong>filter</strong> slides over the image, giving a 4×4 <strong>feature map</strong>.</li>
+        <li><strong>ReLU:</strong> negative values in the feature map become 0.</li>
+        <li><strong>Max pooling:</strong> each 2×2 block of the feature map is replaced by its largest value, leaving 4 numbers.</li>
+        <li><strong>Output:</strong> a weighted sum of those 4 numbers, squashed by a sigmoid into P(horizontal).</li>
+      </ol>
+      <p>Everything the network can learn is 15 numbers: 9 filter weights and a bias, then 4 output weights and a bias. They start random. Orange cells are positive, blue are negative.</p>`
+  },
+  {
+    title: 'Step 3 — Convolution at One Position',
+    net: {img: 0, P: P0, win: 4, upto: 5, map: 'z'}, chart: 'none',
+    body: `<p>Place the filter over a 3×3 patch of the image (outlined). Multiply each pixel by the filter weight on top of it, add them all up, and add the bias. Here the patch's top row is the bar:</p>
+      <div class="math-block">top row:     1×${f(P0.K[0][0])} + 1×${f(P0.K[0][1])} + 1×${f(P0.K[0][2])}
+other rows:  all pixels 0, so 0
+bias:        ${f(P0.b)}
+sum         = ${f(F0.z[1][0], 3)}</div>
+      <p>That number becomes one cell of the feature map (outlined below the image). It measures <em>how much this patch looks like the filter</em>: big when lit pixels land on positive weights.</p>`
+  },
+  {
+    title: 'Step 4 — Slide the Filter Everywhere',
+    net: {img: 0, P: P0, map: 'z', slide: true}, chart: 'none',
+    body: `<p>The filter steps across every position where it fits, left to right and top to bottom: 4 × 4 = 16 positions, 16 cells in the feature map.</p>
+      <p><button class="play" id="slide-btn" onclick="playSlide()">▶ Slide the filter</button></p>
+      <p>Click any feature-map cell afterward to see which patch produced it.</p>
+      <div class="callout">The <strong>same 10 numbers</strong> (filter and bias) are used at every position. That's <em>weight sharing</em>: whatever the filter learns to detect, it detects anywhere in the image.</div>`
+  },
+  {
+    title: 'Step 5 — ReLU: Keep Only the Positives',
+    net: {img: 0, P: P0, map: 'a'}, chart: 'none',
+    body: `<p>Each feature-map value goes through ReLU: negatives become 0, positives pass through unchanged.</p>
+      <div class="math-block">top row before ReLU:  ${F0.z[0].map(v => v.toFixed(2)).join('  ')}
+top row after ReLU:   ${F0.a[0].map(v => v.toFixed(2)).join('  ')}</div>
+      <p>Read a 0 as "the pattern isn't here." The network only passes on evidence that the pattern <em>is</em> present.</p>`
+  },
+  {
+    title: 'Step 6 — Max Pooling: Keep the Strongest Evidence',
+    net: {img: 0, P: P0, map: 'a', pool: true}, chart: 'none',
+    body: `<p>Split the 4×4 map into four 2×2 blocks and keep only each block's largest value (outlined in yellow):</p>
+      <div class="math-block">pooled = [${F0.pool.map(v => v.toFixed(2)).join(', ')}]</div>
+      <p>Pooling throws away exactly <em>where</em> in each block the pattern fired and keeps only <em>whether</em> it fired strongly. That's part of how the network can recognize a bar that's shifted by a pixel.</p>`
+  },
+  {
+    title: 'Step 7 — The Output, and How Wrong It Is',
+    net: {img: 0, P: P0, map: 'a', pool: true, out: true}, chart: 'gallery', epoch: 0,
+    body: `<p>Multiply the four pooled values by the output weights, add the bias, and squash with a sigmoid:</p>
+      <div class="math-block">s = ${F0.pool.map((v, n) => `${v.toFixed(2)}×${P0.w[n].toFixed(2)}`).join(' + ')} + ${P0.c.toFixed(2)} = ${F0.s.toFixed(3)}
+P(horizontal) = 1 / (1 + e^(−s)) = <strong>${F0.p.toFixed(3)}</strong></div>
+      <p>The image <em>is</em> horizontal, but the untrained network is barely better than a coin flip. The loss (cross-entropy) measures how wrong:</p>
+      <div class="math-block">loss = −ln(${F0.p.toFixed(3)}) = ${(-Math.log(F0.p)).toFixed(3)}</div>
+      <p>The bars below show the untrained network's answer for all 8 images. They hover near 0.5: it has no idea yet.</p>`
+  },
+  {
+    title: 'Step 8 — Backpropagation Reaches the Filter',
+    net: {img: 0, P: P0, map: 'a', pool: true, out: true, grad: true}, chart: 'none',
+    body: `<p>Training asks: how should each of the 15 numbers change to make the loss smaller? Backpropagation, as in the earlier walkthrough, sends the error backward:</p>
+      <div class="math-block">output error  p − y = ${F0.p.toFixed(3)} − 1 = ${(F0.p - 1).toFixed(3)}
+to each pooled value: × its output weight
+  → [${D.g0.contrib.map(c => c[2].toFixed(3)).join(', ')}]</div>
+      <p>Max pooling sends each block's error back <strong>only to the cell that won</strong> (outlined). The other 12 cells had no effect on the output, so they get no blame.</p>
+      <p>Each filter weight was used at all four winning positions, so its gradient <strong>adds up</strong> the error × the pixel under it, at each one. Only the top row of the filter sat on lit pixels there:</p>
+      <div class="math-block">filter gradient (this image):
+${D.g0.K.map(r => r.map(v => f(v, 2)).join('  ')).join('\n')}</div>
+      <p>Gradient descent moves opposite the gradient, so the filter's <strong>top row goes up</strong>: the filter becomes a little more excited by a bar along its top edge. Each epoch averages this over all 8 images before taking the step.</p>`
+  },
+  {
+    title: 'Step 9 — Train for 60 Epochs',
+    net: {img: 0, map: 'a', pool: true, out: true, train: true}, chart: 'loss', train: true,
+    body: `<p>Repeat: forward pass on all 8 images, backpropagate, average the gradients, update all 15 numbers. Press play and watch the filter (top right) and the loss (below).</p>
+      <p><button class="play" id="train-btn" onclick="playTraining()">▶ Train 60 epochs</button></p>
+      <div class="math-block" id="train-readout"></div>
+      <p>The diagram shows training image 1 passing through the network at each epoch: watch its feature map light up along the bar, and P(horizontal) climb.</p>`
+  },
+  {
+    title: 'Step 10 — What the Filter Learned',
+    net: {imgPick: true, map: 'a', pool: true, out: true, P: D.hist[D.hist.length - 1]}, chart: 'gallery', epoch: D.hist.length - 1, picker: true,
+    body: `<p>Look at the trained filter: a positive top row, a <strong>negative middle row</strong>, a positive bottom row.</p>
+      <ul>
+        <li>A horizontal bar lined up with the top or bottom row lands on three positive weights: a strong response.</li>
+        <li>A vertical bar crosses the rows, so the negative middle row cancels the positive ones. After the bias and ReLU almost nothing is left: at most 0.07 for any vertical training image, against 1.6 to 2.0 for the horizontal ones.</li>
+      </ul>
+      <p>Nobody designed this. Gradient descent found it, because it's what separates the two classes. Pick an image, including two <strong>new ones</strong> the network never trained on:</p>
+      <div class="btns" id="img-btns"></div>
+      <div class="math-block" id="pick-readout"></div>
+      <div class="callout">The new horizontal bar sits in row 6, and the new vertical bar in column 1: positions no training bar used. The network still gets both, because the same filter checks every position. Real CNNs learn dozens of filters per layer this way, edges first, then shapes built from edges.</div>`
+  },
+];
+
+// ─── Network diagram ─────────────────────────────────────────────────────────
+const IMG = {x: 22, y: 48, s: 30}, FIL = {x: 280, y: 48, s: 36}, MAP = {x: 22, y: 296, s: 36}, POOL = {x: 210, y: 314, s: 44}, OUT = {x: 340, y: 296};
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let slidePos = null, slideUpto = 16, pickIdx = 0, trainEpoch = 0;
+
+function wColor(v, scale = 1.6) {
+  const t = Math.min(1, Math.abs(v) / scale);
+  return v >= 0 ? `rgba(240,150,60,${0.12 + 0.88 * t})` : `rgba(70,140,230,${0.12 + 0.88 * t})`;
+}
+function mapColor(v) { return v > 0 ? `rgba(255,209,102,${Math.min(1, 0.15 + v / 3)})` : v < 0 ? `rgba(70,140,230,${Math.min(1, 0.15 + -v / 3)})` : '#16283a'; }
+
+function grid(x0, y0, s, vals, colorOf, txt, opts = {}) {
+  let out = '';
+  vals.forEach((row, r) => row.forEach((v, c) => {
+    out += `<rect x="${x0 + c * s}" y="${y0 + r * s}" width="${s - 2}" height="${s - 2}" rx="3" fill="${colorOf(v, r, c)}" ${opts.click ? `style="cursor:pointer" onclick="${opts.click}(${r},${c})"` : ''}/>`;
+    if (txt) out += `<text x="${x0 + c * s + (s - 2) / 2}" y="${y0 + r * s + (s - 2) / 2 + 4}" text-anchor="middle" font-size="${opts.fs || 10}" fill="${opts.tc || '#e8eff6'}" pointer-events="none">${txt(v)}</text>`;
+  }));
+  return out;
+}
+
+function label(x, y, t, anchor = 'start') { return `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="11" font-weight="700" fill="#9cc0e0" letter-spacing="0.04em">${t}</text>`; }
+
+function renderNet(step, P) {
+  const n = step.net, im = IMGS[n.imgPick ? pickIdx : n.img];
+  let s = `<rect width="440" height="480" fill="#0c1a28"/>`;
+  s += label(IMG.x, IMG.y - 12, `INPUT IMAGE (6×6)${n.imgPick && pickIdx >= 8 ? ' — NEW' : ''}`);
+  s += grid(IMG.x, IMG.y, IMG.s, im, v => v ? '#eef4fa' : '#1c3044');
+  if (n.only === 'image') {
+    s += `<text x="${IMG.x}" y="${IMG.y + 6 * IMG.s + 30}" font-size="13" fill="#9cc0e0">1 = lit pixel, 0 = dark pixel</text>`;
+    s += grid(IMG.x, IMG.y + 6 * IMG.s + 50, 18, im, v => 'none', v => v, {fs: 11, tc: '#c8d8e8'});
+    return s;
+  }
+  const o = forward(im, P);
+  // Filter (or its gradient)
+  if (n.grad) {
+    s += label(FIL.x, FIL.y - 12, 'FILTER GRADIENT');
+    s += grid(FIL.x, FIL.y, FIL.s, D.g0.K, v => wColor(v, 0.5), v => v.toFixed(2), {fs: 9});
+  } else {
+    s += label(FIL.x, FIL.y - 12, 'FILTER (3×3)');
+    s += grid(FIL.x, FIL.y, FIL.s, P.K, v => wColor(v), v => v.toFixed(2), {fs: 9});
+  }
+  s += `<text x="${FIL.x}" y="${FIL.y + 3 * FIL.s + 18}" font-size="11" fill="#9cc0e0">bias ${n.grad ? D.g0.b.toFixed(2) + ' (gradient)' : P.b.toFixed(2)}</text>`;
+  // Window on the image
+  const shown = n.slide ? slideUpto : (n.upto ?? 16);
+  const win = n.slide ? slidePos : n.win;
+  if (win != null) {
+    const [r, c] = POS[win];
+    s += `<rect x="${IMG.x + c * IMG.s - 3}" y="${IMG.y + r * IMG.s - 3}" width="${3 * IMG.s + 4}" height="${3 * IMG.s + 4}" fill="none" stroke="#ffd166" stroke-width="3" rx="4"/>`;
+  }
+  if (!n.map) return s;
+  // Feature map
+  const vals = n.map === 'z' ? o.z : o.a;
+  s += label(MAP.x, MAP.y - 12, n.map === 'z' ? 'FEATURE MAP (4×4)' : 'AFTER RELU');
+  s += grid(MAP.x, MAP.y, MAP.s, vals, (v, r, c) => (r * 4 + c < shown ? mapColor(v) : '#122232'), v => '', {click: n.slide ? 'pickCell' : null});
+  vals.forEach((row, r) => row.forEach((v, c) => {
+    if (r * 4 + c < shown) s += `<text x="${MAP.x + c * MAP.s + 17}" y="${MAP.y + r * MAP.s + 21}" text-anchor="middle" font-size="10" fill="${v > 1.2 ? '#0c1a28' : '#e8eff6'}" pointer-events="none">${v.toFixed(2)}</text>`;
+  }));
+  if (win != null && win < shown) {
+    const [r, c] = POS[win];
+    s += `<rect x="${MAP.x + c * MAP.s - 2}" y="${MAP.y + r * MAP.s - 2}" width="${MAP.s + 2}" height="${MAP.s + 2}" fill="none" stroke="#ffd166" stroke-width="3" rx="4"/>`;
+  }
+  if (!n.pool) return s;
+  // Pool blocks and winners
+  s += `<line x1="${MAP.x + 2 * MAP.s - 1}" y1="${MAP.y - 4}" x2="${MAP.x + 2 * MAP.s - 1}" y2="${MAP.y + 4 * MAP.s + 2}" stroke="#9cc0e0" stroke-width="2"/>`;
+  s += `<line x1="${MAP.x - 4}" y1="${MAP.y + 2 * MAP.s - 1}" x2="${MAP.x + 4 * MAP.s + 2}" y2="${MAP.y + 2 * MAP.s - 1}" stroke="#9cc0e0" stroke-width="2"/>`;
+  o.arg.forEach(([r, c]) => s += `<rect x="${MAP.x + c * MAP.s - 1}" y="${MAP.y + r * MAP.s - 1}" width="${MAP.s}" height="${MAP.s}" fill="none" stroke="#ffd166" stroke-width="2.5" rx="4"/>`);
+  s += label(POOL.x, POOL.y - 12, 'MAX POOL');
+  s += grid(POOL.x, POOL.y, POOL.s, [o.pool.slice(0, 2), o.pool.slice(2)], v => mapColor(v), v => v.toFixed(2), {fs: 11});
+  if (!n.out) return s;
+  // Output: weights and the probability bar
+  s += label(OUT.x, OUT.y - 12, 'OUTPUT');
+  s += `<text x="${OUT.x}" y="${OUT.y + 8}" font-size="10" fill="#9cc0e0">weights</text>`;
+  P.w.forEach((w, i) => s += `<rect x="${OUT.x + i * 22}" y="${OUT.y + 14}" width="20" height="20" rx="3" fill="${wColor(w, 2.2)}"/>`);
+  P.w.forEach((w, i) => s += `<text x="${OUT.x + i * 22 + 10}" y="${OUT.y + 28}" text-anchor="middle" font-size="8" fill="#e8eff6">${w.toFixed(1)}</text>`);
+  const bx = OUT.x + 20, by = OUT.y + 52, bh = 110, bw = 40;
+  s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#1c3044" rx="4"/>`;
+  s += `<rect x="${bx}" y="${by + bh * (1 - o.p)}" width="${bw}" height="${bh * o.p}" fill="#4aaa7a" rx="4"/>`;
+  s += `<line x1="${bx - 6}" y1="${by + bh / 2}" x2="${bx + bw + 6}" y2="${by + bh / 2}" stroke="#9cc0e0" stroke-dasharray="3 3"/>`;
+  s += `<text x="${bx + bw / 2}" y="${by + bh + 18}" text-anchor="middle" font-size="12" font-weight="700" fill="#e8eff6">${o.p.toFixed(3)}</text>`;
+  s += `<text x="${bx + bw / 2}" y="${by + bh + 33}" text-anchor="middle" font-size="10" fill="#9cc0e0">P(horizontal)</text>`;
+  return s;
+}
+
+// ─── Bottom chart ────────────────────────────────────────────────────────────
+function thumb(x, y, im, px) {
+  let s = '';
+  im.forEach((row, r) => row.forEach((v, c) => s += `<rect x="${x + c * px}" y="${y + r * px}" width="${px - 1}" height="${px - 1}" fill="${v ? '#eef4fa' : '#1c3044'}"/>`));
+  return s;
+}
+
+function renderChart(step, epoch) {
+  const title = document.getElementById('chart-title');
+  let s = `<rect width="960" height="190" fill="#0c1a28"/>`;
+  if (step.chart === 'none') {
+    title.textContent = 'Training Image 1';
+    return s + `<text x="480" y="95" text-anchor="middle" font-size="14" fill="#4a6a88" font-style="italic">Following training image 1 through the network</text>`;
+  }
+  if (step.chart === 'gallery') {
+    const withP = step.epoch != null, n = step.picker ? 10 : 8;
+    title.textContent = withP ? `${step.picker ? 'Training and New Images' : 'Training Images'}: the Network's P(horizontal)${step.epoch ? ' after training' : ' before training'}` : 'The 8 Training Images';
+    const slot = 920 / n;
+    for (let i = 0; i < n; i++) {
+      const x = 20 + i * slot + (slot - 60) / 2, im = IMGS[i];
+      s += thumb(x, 14, im, 10);
+      s += `<text x="${x + 30}" y="90" text-anchor="middle" font-size="11" fill="${i >= 8 ? '#ffd166' : '#9cc0e0'}">${LABELS[i] ? 'horizontal' : 'vertical'}${i >= 8 ? ' (new)' : ''}</text>`;
+      if (withP) {
+        const p = i < 8 ? D.hist[epoch ?? step.epoch].p[i] : forward(im, D.hist[D.hist.length - 1]).p;
+        const right = (p > 0.5) === !!LABELS[i];
+        s += `<rect x="${x}" y="100" width="60" height="12" fill="#1c3044" rx="3"/><rect x="${x}" y="100" width="${60 * p}" height="12" fill="${right ? '#4aaa7a' : '#e05a5a'}" rx="3"/>`;
+        s += `<text x="${x + 30}" y="128" text-anchor="middle" font-size="11" font-weight="700" fill="#e8eff6">${p.toFixed(2)}</text>`;
+      }
+    }
+    if (withP) s += `<text x="480" y="160" text-anchor="middle" font-size="11" fill="#6a8aa8">bar = P(horizontal); green when it's on the correct side of 0.5, red when not</text>`;
+    return s;
+  }
+  // Loss curve with the current epoch marked
+  title.textContent = 'Training Loss (cross-entropy, averaged over the 8 images) by Epoch';
+  const C = {L:70, R:930, T:20, B:150}, E = D.hist.length - 1;
+  const xOf = e => C.L + e / E * (C.R - C.L), yOf = v => C.B - v / 0.8 * (C.B - C.T);
+  [0, 0.2, 0.4, 0.6, 0.8].forEach(v => {
+    s += `<line x1="${C.L}" y1="${yOf(v)}" x2="${C.R}" y2="${yOf(v)}" stroke="#16283a"/>`;
+    s += `<text x="${C.L - 8}" y="${yOf(v) + 4}" text-anchor="end" font-size="10" fill="#6a8aa8">${v.toFixed(1)}</text>`;
+  });
+  s += `<path d="${D.hist.slice(0, epoch + 1).map((h, e) => `${e ? 'L' : 'M'}${xOf(e)},${yOf(h.loss)}`).join('')}" fill="none" stroke="#ffd166" stroke-width="2.5"/>`;
+  s += `<circle cx="${xOf(epoch)}" cy="${yOf(D.hist[epoch].loss)}" r="5" fill="#ffd166"/>`;
+  for (let e = 0; e <= E; e += 10) s += `<text x="${xOf(e)}" y="${C.B + 16}" text-anchor="middle" font-size="10" fill="#6a8aa8">${e}</text>`;
+  s += `<text x="${(C.L + C.R) / 2}" y="184" text-anchor="middle" font-size="11" fill="#6a8aa8">epoch</text>`;
+  return s;
+}
+
+// ─── Interactions and animation ──────────────────────────────────────────────
+let timer = null;
+function draw() {
+  const step = STEPS[currentStep];
+  const P = step.train ? D.hist[trainEpoch] : step.net.P;
+  document.getElementById('net').innerHTML = renderNet(step, P);
+  document.getElementById('chart').innerHTML = renderChart(step, step.train ? trainEpoch : undefined);
+}
+
+function playSlide() {
+  clearInterval(timer);
+  slideUpto = 0; slidePos = 0; draw();
+  const btn = document.getElementById('slide-btn'); btn.disabled = true;
+  timer = setInterval(() => {
+    slideUpto++; slidePos = Math.min(slideUpto - 1, 15); draw();
+    if (slideUpto >= 16) { clearInterval(timer); btn.disabled = false; btn.textContent = '↺ Slide again'; }
+  }, reduceMotion ? 60 : 450);
+}
+
+function pickCell(r, c) { if (slideUpto >= 16) { slidePos = r * 4 + c; draw(); } }
+
+function playTraining() {
+  clearInterval(timer);
+  trainEpoch = 0; draw(); readout();
+  const btn = document.getElementById('train-btn'); btn.disabled = true;
+  timer = setInterval(() => {
+    trainEpoch++; draw(); readout();
+    if (trainEpoch >= D.hist.length - 1) { clearInterval(timer); btn.disabled = false; btn.textContent = '↺ Train again'; }
+  }, reduceMotion ? 30 : 140);
+}
+
+function readout() {
+  const h = D.hist[trainEpoch];
+  document.getElementById('train-readout').innerHTML = `epoch ${trainEpoch}: loss ${h.loss.toFixed(3)}, training accuracy ${(h.acc * 8).toFixed(0)} of 8`;
+}
+
+function pickImage(i) {
+  pickIdx = i;
+  document.querySelectorAll('#img-btns button').forEach(b => b.classList.toggle('on', +b.dataset.i === i));
+  const o = forward(IMGS[i], D.hist[D.hist.length - 1]);
+  document.getElementById('pick-readout').innerHTML = `${i >= 8 ? 'NEW ' : 'training '}image, ${LABELS[i] ? 'horizontal' : 'vertical'}: P(horizontal) = <strong>${o.p.toFixed(3)}</strong> → ${(o.p > 0.5) === !!LABELS[i] ? '<span class="good">correct</span>' : '<span class="bad">wrong</span>'}`;
+  draw();
+}
+
+// ─── Navigation ──────────────────────────────────────────────────────────────
+let currentStep = 0;
+
+function render() {
+  clearInterval(timer);
+  const step = STEPS[currentStep];
+  document.getElementById('step-title').textContent = step.title;
+  document.getElementById('step-body').innerHTML = step.body;
+  document.getElementById('step-counter').textContent = `Step ${currentStep + 1} of ${STEPS.length}`;
+  document.getElementById('prev-btn').disabled = currentStep === 0;
+  document.getElementById('next-btn').disabled = currentStep === STEPS.length - 1;
+  const dots = document.getElementById('dots');
+  dots.innerHTML = '';
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+    dots.appendChild(d);
+  });
+  if (step.net.slide) { slideUpto = 16; slidePos = null; }
+  if (step.train) { trainEpoch = 0; draw(); readout(); return; }
+  if (step.picker) {
+    const names = ['1 horizontal', '2 vertical', '3 horizontal', '4 vertical', '5 horizontal', '6 vertical', '7 horizontal', '8 vertical', 'new: horizontal', 'new: vertical'];
+    document.getElementById('img-btns').innerHTML = names.map((t, i) => `<button data-i="${i}" onclick="pickImage(${i})">${t}</button>`).join('');
+    pickImage(8);
+    return;
+  }
+  draw();
+}
+
+function changeStep(delta) {
+  const next = currentStep + delta;
+  if (next >= 0 && next < STEPS.length) {
+    currentStep = next;
+    render();
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') changeStep(1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   changeStep(-1);
+});
+
+render();
+</script>
+</body>
+</html>
