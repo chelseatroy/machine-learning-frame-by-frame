@@ -170,6 +170,11 @@ chapters:
               100% (unless two identical points have different labels), because every training point is its own
               nearest neighbor. That's why training accuracy tells you almost nothing about a k-NN model. Its
               performance on data it hasn't seen is what counts.
+      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/knn_training_walkthrough.html
+        title: "How k-Nearest Neighbors Works"
+        intro: |
+          k-NN doesn't really train: it remembers the training data and does its work at prediction time. Step
+          through how it finds the neighbors of a new point and how k changes the vote.
       - notebook: week_3/11_linear_regression.ipynb
         predictions:
           - before: "### What R-squared means"
@@ -180,6 +185,12 @@ chapters:
               It can't go down, and it almost always goes up a little. Least squares can always set the new
               coefficient to zero and do exactly as well as before, so any accidental fit to the noise helps.
               That's why a higher training R² alone doesn't show that a predictor is useful.
+      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/linear_regression_training_walkthrough.html
+        title: "How Linear Regression Learns"
+        intro: |
+          The notebook fits regressions in one step with a formula. This walkthrough shows the other way to get the
+          same line, gradient descent: start with a guess, measure the error, and nudge the line downhill. Watch the
+          loss curve as you step through.
       - notebook: week_3/12_logistic_regression.ipynb
         predictions:
           - before: "## Why not just use linear regression for classification?"
@@ -190,6 +201,11 @@ chapters:
               Any number at all, including below 0 and above 1, so they can't be read as probabilities. Logistic
               regression passes the line through the logistic function, which squashes every value into the range
               0 to 1.
+      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/logistic_regression_training_walkthrough.html
+        title: "How Logistic Regression Learns"
+        intro: |
+          Logistic regression has no one-step formula, so it's always fit iteratively. Step through gradient descent
+          on the log-loss and watch the S-curve settle into place.
       - notebook: week_3/13_generalized_additive_models.ipynb
         predictions:
           - before: "## Interactive: tuning the number of knots"
@@ -234,16 +250,6 @@ chapters:
 
       The comparison notebooks at the end put two models side by side on one problem. While you read them, ask
       *why* each model's answer looks the way it does.
-    optional: |
-      **More walkthroughs, if you'd like them.** Each one steps through how a model learns:
-      [linear regression](../../demos/week_4/model_training_comparison_exercise/training_demonstrations/linear_regression_training_walkthrough.html),
-      [logistic regression](../../demos/week_4/model_training_comparison_exercise/training_demonstrations/logistic_regression_training_walkthrough.html),
-      [k-nearest neighbors](../../demos/week_4/model_training_comparison_exercise/training_demonstrations/knn_training_walkthrough.html),
-      [decision trees](../../demos/week_4/model_training_comparison_exercise/training_demonstrations/decision_tree_training_walkthrough.html),
-      [naive Bayes](../../demos/week_4/model_training_comparison_exercise/training_demonstrations/naive_bayes_training_walkthrough.html),
-      [Poisson regression](../../demos/week_4/model_training_comparison_exercise/training_demonstrations/poisson_regression_training_walkthrough.html)
-      and the
-      [exponential survival model](../../demos/week_4/model_training_comparison_exercise/training_demonstrations/exponential_fitter_walkthrough.html).
     sections:
       - notebook: week_4/14_resampling_methods.ipynb
         predictions:
@@ -308,8 +314,28 @@ chapters:
               The tree's boundary is made of straight, axis-aligned steps, because every split asks "is this
               feature above or below a threshold?" The k-NN boundary is irregular and follows the local
               arrangement of the training points.
+      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/decision_tree_training_walkthrough.html
+        title: "How a Decision Tree Learns"
+        intro: |
+          Watch a tree grow one split at a time. At each step it tries every feature and threshold and keeps the split
+          that makes the two sides purest, which is why its boundary is made of straight, axis-aligned steps.
       - notebook: week_4/model_training_comparison_exercise/comparison_exercises/logistic_regression_vs_naive_bayes.ipynb
+      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/naive_bayes_training_walkthrough.html
+        title: "How Naive Bayes Works"
+        intro: |
+          Naive Bayes is the *generative* side of the comparison you just read: it models how each class produces its
+          features, then uses Bayes' theorem to turn that around into a prediction.
       - notebook: week_4/model_training_comparison_exercise/comparison_exercises/poisson_vs_exponential_fitter.ipynb
+      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/poisson_regression_training_walkthrough.html
+        title: "How Poisson Regression Works"
+        intro: |
+          The two models from the comparison notebook, one at a time. First, Poisson regression: a model for counts
+          that predicts the log of the expected count.
+      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/exponential_fitter_walkthrough.html
+        title: "How the Exponential Survival Model Works"
+        intro: |
+          Then the exponential model: it estimates how long until an event happens, even when some observations end
+          before the event does.
       - reading: statistics-done-wrong-6-9
         title: "Statistics Done Wrong, chapters 6 to 9"
         url: https://www.statisticsdonewrong.com/
