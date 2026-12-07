@@ -5,18 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% if page.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
 <link rel="stylesheet" href="{{ '/assets/css/site.css' | relative_url }}">
+{% if page.book %}<link rel="stylesheet" href="{{ '/assets/book/book.css' | relative_url }}">
+<script defer src="{{ '/assets/book/book.js' | relative_url }}"></script>{% endif %}
 </head>
 <body>
 <header class="site-header">
-  <div class="bar">
+  <div class="bar{% if page.book %} wide{% endif %}">
     <a class="brand" href="{{ '/' | relative_url }}">{{ site.title }}</a>
     <nav>
+      <a href="{{ '/book/' | relative_url }}"{% if page.book %} aria-current="page"{% endif %}>Book</a>
       <a href="{{ '/schedule/' | relative_url }}"{% if page.url == '/schedule/' or page.collection == 'sessions' %} aria-current="page"{% endif %}>Schedule</a>
       <a href="{{ '/syllabus/' | relative_url }}"{% if page.url == '/syllabus/' %} aria-current="page"{% endif %}>Syllabus</a>
     </nav>
   </div>
 </header>
-<main>
+<main{% if page.book %} class="book-main"{% endif %}>
 {{ content }}
 </main>
 <footer class="site-footer">

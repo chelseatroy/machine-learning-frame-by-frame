@@ -1,0 +1,4 @@
+markdown-it-py==4.3.0
+mdit-py-plugins==0.7.0
+pygments==2.21.0
+pyyaml==6.0.4
