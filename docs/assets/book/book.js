@@ -363,7 +363,22 @@
     if (out.dataset.saved !== undefined) { delete out.dataset.saved; out.replaceChildren(); }
     ran.add(cell.id);
     setCellState(cell, ok ? 'ok' : 'error');
+    if (!ok) explainMissingName(cell, out);
     return ok;
+  }
+
+  // A NameError after a "runs locally only" cell almost always means the name came from that cell.
+  function explainMissingName(cell, out) {
+    const err = out.querySelector('.out-error');
+    if (!err || !/^NameError/.test(err.textContent)) return;
+    const cells = [...document.querySelectorAll('.nb-cell')];
+    const local = cells.slice(0, cells.indexOf(cell)).filter((c) => !runnable(c));
+    if (!local.length) return;
+    const hint = document.createElement('p');
+    hint.className = 'out-hint';
+    hint.textContent = 'This cell probably needs something from a cell above that runs locally only ' +
+      `(it needs ${local[local.length - 1].dataset.localOnly}). To run it, open the notebook on your own computer.`;
+    err.appendChild(hint);
   }
 
   // Runs any earlier cells that haven't run yet, then this one, the way "Run All Above" would.

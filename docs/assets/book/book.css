@@ -182,3 +182,4 @@ main.book-main { padding-top: 24px; }
 .w-check .w-desc { text-align: left; min-width: 0; }
 .w-output { min-height: 1em; }
 .w-button { align-self: flex-start; }
+.out-hint { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
