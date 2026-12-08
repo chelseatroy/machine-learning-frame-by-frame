@@ -1,15 +1,16 @@
-"""Builds the course book (docs/book/) from the notebooks and walkthroughs in week_*/ and docs/_data/book.yml.
+"""Builds the book's pages into docs/ from the notebooks in chapters/, the walkthroughs in walkthroughs/, and book.yml.
 
 book.yml says what goes in each chapter and in what order, the connecting text, and the "predict, then check"
 cards. The notebooks stay the source of truth: each one becomes a page showing its text, code and saved outputs,
 and every code cell can be run (and edited) in the browser through Pyodide. Walkthroughs become pages that frame
 the demo with the chapter's text.
 
-Like docs/demos/, docs/book/ is generated and gitignored. The Pages workflow runs this after copy_demos.py. To
-preview locally:
+Everything this writes into docs/ is generated and gitignored: index.html, pygments.css, the chapter folders
+(01-probability/ ...), data/ and walkthroughs/. The Pages workflow runs this before Jekyll. To preview locally,
+run tools/serve.sh, or:
 
     pip install -r tools/book-requirements.txt
-    python3 tools/copy_demos.py && python3 tools/build_book.py
+    python3 tools/build_book.py
 
 `--check` only validates book.yml (files exist, every prediction finds the cell it's anchored to).
 """
@@ -33,8 +34,24 @@ from pygments.lexers import PythonLexer
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(REPO, 'docs')
-OUT = os.path.join(DOCS, 'book')
-BOOK_YML = os.path.join(DOCS, '_data', 'book.yml')
+BOOK_YML = os.path.join(REPO, 'book.yml')
+TITLE = 'Machine Learning, Frame by Frame'
+SOURCE = 'https://github.com/chelseatroy/machine-learning-frame-by-frame/blob/main/'
+
+
+def generated():
+    """The paths under docs/ that this script writes (and clears before writing)."""
+    paths = [os.path.join(DOCS, name) for name in ('index.html', 'pygments.css', 'data', 'walkthroughs')]
+    paths += [os.path.join(DOCS, d) for d in os.listdir(DOCS) if re.match(r'\d\d-', d)]
+    return paths
+
+
+def clear_generated():
+    for path in generated():
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.exists(path):
+            os.remove(path)
 
 # Imports that can't run in Pyodide. Cells that use them keep their saved output and say to run locally.
 # Keep in step with NOT_IN_BROWSER in docs/assets/book/worker.js.
@@ -129,7 +146,7 @@ class Page:
         self.slug = slug
         self.title = title
         self.kind = kind
-        self.path = f'book/{chapter.slug}/' + ('' if slug == 'index' else f'{slug}/')
+        self.path = f'{chapter.slug}/' + ('' if slug == 'index' else f'{slug}/')
         self.body = ''
         self.extra_head = ''
 
@@ -141,7 +158,7 @@ class Page:
 class Chapter:
     def __init__(self, spec):
         self.spec = spec
-        self.number = spec['session']
+        self.number = spec['number']
         self.title = spec['title']
         self.slug = f'{self.number:02d}-{spec["slug"]}'
         self.pages = []
@@ -278,10 +295,10 @@ class NotebookRenderer:
             if not full.startswith(REPO + os.sep) or not os.path.isfile(full) or full.endswith('.ipynb'):
                 continue
             rel = os.path.relpath(full, REPO)
-            dest = os.path.join(OUT, 'data', rel)
+            dest = os.path.join(DOCS, 'data', rel)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.copy2(full, dest)
-            files.append({'path': rel, 'url': url(f'book/data/{rel}')})
+            files.append({'path': rel, 'url': url(f'data/{rel}')})
         return files
 
     def render(self, predictions, page_key):
@@ -331,8 +348,8 @@ class NotebookRenderer:
             'Press ▶ Run on any cell to run it yourself.</span>'
             '</div>'
         )
-        source_link = (f'<p class="nb-source">From <a href="https://github.com/chelseatroy/applied-statistical-learning/'
-                       f'blob/main/{esc(self.path)}"><code>{esc(self.path)}</code></a></p>')
+        source_link = (f'<p class="nb-source">From <a href="{SOURCE}{esc(self.path)}">'
+                       f'<code>{esc(self.path)}</code></a></p>')
         body = (f'{source_link}{note}{predictions_for(predictions, page_key)}{toolbar}'
                 f'<script type="application/json" id="nb-files">{json.dumps({"files": files, "cwd": cwd})}</script>'
                 + ''.join(parts))
@@ -353,8 +370,8 @@ def toc_html(chapters, current):
             links.append(f'<li class="toc-{p.kind}"><a href="{p.url}"{cur}>{esc(label)}</a>{tag}</li>')
         items.append(f'<details{open_}><summary><span class="toc-num">{ch.number}</span> {esc(ch.title)}</summary>'
                      f'<ol>{"".join(links)}</ol></details>')
-    return (f'<nav class="book-toc" aria-label="Book contents"><a class="toc-home" href="{url("book/")}">'
-            f'The Course Book</a>{"".join(items)}</nav>')
+    return (f'<nav class="book-toc" aria-label="Book contents"><a class="toc-home" href="{url("")}">'
+            f'Contents</a>{"".join(items)}</nav>')
 
 
 def pager_html(prev, nxt):
@@ -369,11 +386,11 @@ def pager_html(prev, nxt):
 def head_assets():
     return (f'<link rel="stylesheet" href="{KATEX}katex.min.css">'
             f'<script defer src="{KATEX}katex.min.js"></script>'
-            f'<link rel="stylesheet" href="{url("book/pygments.css")}">')
+            f'<link rel="stylesheet" href="{url("pygments.css")}">')
 
 
 def write_page(path, title, body, chapters=None, page=None, prev=None, nxt=None):
-    dest = os.path.join(DOCS, path, 'index.html') if path.endswith('/') else os.path.join(DOCS, path)
+    dest = os.path.join(DOCS, path, 'index.html') if path in ('', '/') or path.endswith('/') else os.path.join(DOCS, path)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     toc = toc_html(chapters, page) if page else ''
     pager = pager_html(prev, nxt) if page else ''
@@ -392,21 +409,24 @@ def page_header(eyebrow, title, lede=''):
 def build(check=False):
     with open(BOOK_YML) as f:
         spec = yaml.safe_load(f)
-    notebooks = tracked('week_*/**.ipynb') | tracked('week_*/*.ipynb')
-    demos = tracked('week_*/**.html') | tracked('week_*/*.html')
+    notebooks = tracked('chapters/**.ipynb') | tracked('chapters/*.ipynb')
+    demos = tracked('walkthroughs/**.html') | tracked('walkthroughs/*.html')
     problems = []
     for ch in spec['chapters']:
         for sec in ch.get('sections', []):
             if 'notebook' in sec and sec['notebook'] not in notebooks:
-                problems.append(f'chapter {ch["session"]}: notebook {sec["notebook"]} is not in the repo')
+                problems.append(f'chapter {ch["number"]}: notebook {sec["notebook"]} is not in the repo')
             if 'exhibit' in sec and sec['exhibit'] not in demos:
-                problems.append(f'chapter {ch["session"]}: exhibit {sec["exhibit"]} is not in the repo')
+                problems.append(f'chapter {ch["number"]}: exhibit {sec["exhibit"]} is not in the repo')
     if problems:
         raise SystemExit('\n'.join(problems))
 
-    shutil.rmtree(OUT, ignore_errors=True)
-    os.makedirs(OUT)
-    with open(os.path.join(OUT, 'pygments.css'), 'w') as f:
+    clear_generated()
+    for path in demos:
+        dest = os.path.join(DOCS, path)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(os.path.join(REPO, path), dest)
+    with open(os.path.join(DOCS, 'pygments.css'), 'w') as f:
         light = HtmlFormatter(style='friendly').get_style_defs('.highlight')
         dark = HtmlFormatter(style='github-dark').get_style_defs('.highlight')
         f.write(light + '\n@media (prefers-color-scheme: dark) {\n' + dark + '\n}\n')
@@ -443,8 +463,7 @@ def build(check=False):
                 f'<li><a href="{p.url}">{esc(p.title)}</a>{" <span class=tag>optional</span>" if p.optional else ""} <span class="kind">{ {"notebook": "Notebook", "exhibit": "Interactive walkthrough", "reading": "Reading"}[p.kind] }</span>'
                 + (f'<span class="blurb">{inline_markdown(p.spec["blurb"])}</span>' if p.spec.get('blurb') else '')
                 + '</li>' for p in ch.pages[1:])
-            body = (page_header(f'Chapter {ch.number}', ch.title,
-                                f'Read before <a href="{url(f"sessions/s{ch.number:02d}/")}">Session {ch.number}</a>')
+            body = (page_header(f'Chapter {ch.number}', ch.title, inline_markdown(ch.spec.get('blurb', '')))
                     + f'<div class="prose">{markdown(ch.spec.get("intro", ""))}</div>'
                     + predictions_for(ch.spec.get('predictions'), key)
                     + (f'<h2>In this chapter</h2><ol class="chapter-list">{listing}</ol>' if listing else ''))
@@ -456,7 +475,7 @@ def build(check=False):
             intro = f'<div class="prose section-intro">{markdown(page.spec["intro"])}</div>' if page.spec.get('intro') else ''
             body = page_header(f'Chapter {ch.number} · Notebook', page.title) + intro + nb_body
         elif page.kind == 'exhibit':
-            src = url('demos/' + page.spec['exhibit'])
+            src = url(page.spec['exhibit'])
             body = (page_header(f'Chapter {ch.number} · Interactive walkthrough', page.title)
                     + f'<div class="prose section-intro">{markdown(page.spec.get("intro", ""))}</div>'
                     + predictions_for(page.spec.get('predictions'), key)
@@ -477,17 +496,17 @@ def build(check=False):
 
     if check:
         print(f'book.yml is consistent: {len(chapters)} chapters, {len(order)} pages.')
-        shutil.rmtree(OUT, ignore_errors=True)
+        clear_generated()
         return
 
     cards = ''.join(
         f'<li><a href="{ch.pages[0].url}"><span class="toc-num">{ch.number}</span>{esc(ch.title)}</a>'
         f'<span class="blurb">{inline_markdown(ch.spec.get("blurb", ""))}</span></li>' for ch in chapters)
-    home = (page_header('Applied Statistical Learning', 'The Course Book')
+    home = (page_header('A Frame by Frame book', TITLE)
             + f'<div class="prose">{markdown(spec.get("intro", ""))}</div>'
             + f'<ol class="book-chapters">{cards}</ol>')
-    write_page('book/', 'The Course Book', home)
-    print(f'Built the book: {len(chapters)} chapters, {len(order)} pages, in docs/book/')
+    write_page('', 'Contents', home)
+    print(f'Built the book: {len(chapters)} chapters, {len(order)} pages, in docs/')
 
 
 if __name__ == '__main__':

@@ -1,18 +1,20 @@
-# The course book (/book/), built by tools/build_book.py.
+# Machine Learning, Frame by Frame: the book's chapters, built into a site by tools/build_book.py.
 #
-# One chapter per session: what to work through before that session, in order. A section is one of
-#   notebook: a path to a .ipynb in week_*/. It becomes a page with runnable cells. Optional `title`, `intro`.
-#   exhibit:  a path to a walkthrough .html in week_*/. It becomes a page that frames it. Needs `title`.
+# Each chapter lists its sections in reading order. A section is one of
+#   notebook: a path to a .ipynb in chapters/. It becomes a page with runnable cells. Optional `title`, `intro`.
+#   exhibit:  a path to a walkthrough .html in walkthroughs/. It becomes a page that frames it. Needs `title`.
 #   reading:  something outside the repo. Needs `title`; optional `url`, `link_text`.
 # Any section can have `intro` and `outro` (Markdown), `optional: true`, and `predictions`: "predict, then check"
 # cards, each with a `prompt` and a `check`. On a notebook page a card with `before: <text>` appears just before
 # the first cell containing that text; cards without `before` go at the top of the page.
 #
-# The predictions are deliberately not the in-class discussion questions, so they don't give those away.
+# Courses that use this book have their own in-class discussion questions. Keep the predictions different from
+# those, so they don't give them away.
 
 intro: |
-  This book walks you through each week's material before we meet. Every chapter matches one session: work
-  through it in order before class, and come ready to argue about what you found.
+  This book teaches statistical learning and machine learning by letting you watch it happen. The models come
+  with walkthroughs that step through their training one frame at a time, and every notebook runs right in your
+  browser. Work through each chapter in order, and come away ready to argue about what you found.
 
   You can **run every notebook right here in your browser.** Press **▶ Run** on any code cell to run it (and
   any cells above it that it depends on). Press **Edit** to change the code and try your own ideas. Nothing to
@@ -21,15 +23,15 @@ intro: |
 
   Along the way you'll meet **Predict, then check** cards. Write down your prediction *before* you read on, then
   check it. A wrong guess you've committed to teaches you more than a right answer you read first, and your
-  guesses are a good thing to bring to class.
+  guesses are a good thing to bring to a discussion.
 
 chapters:
-  - session: 1
+  - number: 1
     slug: probability
     title: Probability and Random Variables
     blurb: Random variables, distributions, and the numbers that summarize them.
     intro: |
-      Everything in this course rests on one idea: a **random variable** is a quantity whose value comes out of a
+      Everything in this book rests on one idea: a **random variable** is a quantity whose value comes out of a
       process with some uncertainty in it, and a **distribution** says how likely each value is. This chapter
       builds that vocabulary, first with dice and coins, then with the named distributions that show up again and
       again in data analysis and machine learning.
@@ -38,7 +40,7 @@ chapters:
       produces it), and the *parameters* that tune it. The sliders let you change those parameters and watch the
       shape respond.
     sections:
-      - notebook: week_1/1_foundational_concepts_in_probability_and_statistics.ipynb
+      - notebook: chapters/01-probability/1_foundational_concepts_in_probability_and_statistics.ipynb
         title: Foundational Concepts
         predictions:
           - before: "## 5. Expected Value"
@@ -48,7 +50,7 @@ chapters:
               The expected value is (1 + 2 + 3 + 4 + 5 + 6) / 6 = **3.5**, and no, you can never roll a 3.5. The
               expected value is the long-run average over many rolls, not a value you should expect to see on
               any single roll.
-      - notebook: week_1/2_discrete_distributions.ipynb
+      - notebook: chapters/01-probability/2_discrete_distributions.ipynb
         predictions:
           - before: "### Binomial Distribution"
             prompt: |
@@ -58,7 +60,7 @@ chapters:
               Five heads is the most likely count, but its probability is only about **25%** (252 / 1024). The
               rest is spread over the other counts. Run the binomial cell, set n = 10 and p = 0.5, and look at the
               tallest bar. Then raise n: the peak gets *lower* as the distribution spreads out.
-      - notebook: week_1/3_continuous_distributions.ipynb
+      - notebook: chapters/01-probability/3_continuous_distributions.ipynb
         predictions:
           - before: "## 10. Probability Density Function (PDF)"
             prompt: |
@@ -69,19 +71,19 @@ chapters:
               area has to equal 1. A normal distribution with a standard deviation of 0.1 peaks at about 4. A
               narrow curve has to be tall to hold an area of 1.
 
-  - session: 2
+  - number: 2
     slug: data-and-markov-models
     title: Data Fluency, Statistical Errors, and Markov Models
     blurb: NumPy, pandas and matplotlib, the statistical errors to watch for, and a first generative model.
     intro: |
-      This chapter is about the tools you'll use to work with data for the rest of the course (NumPy, pandas and
+      This chapter is about the tools you'll use to work with data for the rest of the book (NumPy, pandas and
       matplotlib) and about the ways an analysis can go wrong even when the code runs perfectly.
 
       If you've used these libraries before, move quickly through the first notebooks and slow down for *Common
-      Statistical Errors* and the *Statistics Done Wrong* reading. Those set up the arguments we'll have in class.
+      Statistical Errors* and the *Statistics Done Wrong* reading. Those set up the arguments in later chapters.
       The Markov chain visualizer at the end shows a tiny language model generating text one word at a time.
     sections:
-      - notebook: week_2/6_numpy.ipynb
+      - notebook: chapters/02-data-and-markov-models/6_numpy.ipynb
         title: NumPy
         predictions:
           - before: "### Operations on NumPy Arrays: Broadcasting"
@@ -93,13 +95,13 @@ chapters:
               added to *each row*. NumPy stretches the smaller array along the missing dimension instead of
               making you write a loop. Run the broadcasting cells to see it, and try a length-2 array to see what
               happens when the shapes don't line up.
-      - notebook: week_2/5_pandas_series.ipynb
+      - notebook: chapters/02-data-and-markov-models/5_pandas_series.ipynb
         title: "Pandas: The Series Object"
-      - notebook: week_2/4_pandas_dataframe.ipynb
+      - notebook: chapters/02-data-and-markov-models/4_pandas_dataframe.ipynb
         title: "Pandas: The DataFrame Object"
-      - notebook: week_2/7_matplotlib.ipynb
+      - notebook: chapters/02-data-and-markov-models/7_matplotlib.ipynb
         title: Matplotlib
-      - notebook: week_2/8_common_statistical_errors.ipynb
+      - notebook: chapters/02-data-and-markov-models/8_common_statistical_errors.ipynb
         predictions:
           - before: "## Confidence Intervals"
             prompt: |
@@ -115,8 +117,8 @@ chapters:
         url: https://www.statisticsdonewrong.com/
         link_text: Read Statistics Done Wrong online
         intro: |
-          Alex Reinhart's *Statistics Done Wrong* is short, funny, and about exactly the mistakes this course
-          wants you to stop making. This week, read **chapter 1** (*An Introduction to Statistical Significance*)
+          Alex Reinhart's *Statistics Done Wrong* is short, funny, and about exactly the mistakes this book
+          wants you to stop making. For this chapter, read **chapter 1** (*An Introduction to Statistical Significance*)
           and **chapter 4** (*The p Value and the Base Rate Fallacy*). It takes about an hour.
         predictions:
           - prompt: |
@@ -127,28 +129,28 @@ chapters:
               finding is wrong. How many other things did the researchers test? Most tested hypotheses are false,
               so a "significant" result can still be more likely false than true (the base rate fallacy). And how
               big is the effect, with what confidence interval? Did your list catch any of these?
-      - exhibit: week_2/language_generator_exercise/markov_visualization.html
+      - exhibit: walkthroughs/markov_visualization.html
         title: Markov Chain Visualizer
         intro: |
           A Markov text generator picks each next word by looking only at the last few words, the model's
           *state*, and choosing among the words that followed that state in its training text. Press **Step**
           to watch it choose one word at a time, or **Auto-play** to let it run.
 
-  - session: 3
+  - number: 3
     slug: distributions-in-ml
     title: The Memoryless Property and Distributions in Machine Learning
     blurb: How the shape of your data points to a model, and the first models you'll train.
     intro: |
-      Last session's distributions come back as the foundation of machine learning. A model's **loss
+      The last chapters' distributions come back as the foundation of machine learning. A model's **loss
       function**, the quantity training tries to minimize, isn't arbitrary: it follows from what you assume about
       the distribution of your data. This chapter makes that connection, then introduces the first models:
       k-nearest neighbors, linear regression, logistic regression and generalized additive models.
 
-      Two questions run through the rest of the course, starting here: *why does this technique work?* and
+      Two questions run through the rest of the book, starting here: *why does this technique work?* and
       *when should you use it, and when shouldn't you?* Keep a note of your answers for each model.
     sections:
-      - notebook: week_3/_demo_memoryless_property.ipynb
-      - notebook: week_3/_demo_probability_distributions_and_ml.ipynb
+      - notebook: chapters/03-distributions-in-ml/_demo_memoryless_property.ipynb
+      - notebook: chapters/03-distributions-in-ml/_demo_probability_distributions_and_ml.ipynb
         predictions:
           - before: "## 5. Count Data"
             prompt: |
@@ -159,8 +161,8 @@ chapters:
               around the line is the same everywhere, but counts vary more when their average is higher. Poisson
               regression fixes both: it models the *log* of the expected count, so predictions stay positive, and
               its variance grows with its mean.
-      - notebook: week_3/9_statistical_learning.ipynb
-      - notebook: week_3/10_k_nearest_neighbors.ipynb
+      - notebook: chapters/03-distributions-in-ml/9_statistical_learning.ipynb
+      - notebook: chapters/03-distributions-in-ml/10_k_nearest_neighbors.ipynb
         predictions:
           - before: "### What k controls"
             prompt: |
@@ -170,12 +172,12 @@ chapters:
               100% (unless two identical points have different labels), because every training point is its own
               nearest neighbor. That's why training accuracy tells you almost nothing about a k-NN model. Its
               performance on data it hasn't seen is what counts.
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/knn_training_walkthrough.html
+      - exhibit: walkthroughs/knn_training_walkthrough.html
         title: "How k-Nearest Neighbors Works"
         intro: |
           k-NN doesn't really train: it remembers the training data and does its work at prediction time. Step
           through how it finds the neighbors of a new point and how k changes the vote.
-      - notebook: week_3/11_linear_regression.ipynb
+      - notebook: chapters/03-distributions-in-ml/11_linear_regression.ipynb
         predictions:
           - before: "### What R-squared means"
             prompt: |
@@ -185,13 +187,13 @@ chapters:
               It can't go down, and it almost always goes up a little. Least squares can always set the new
               coefficient to zero and do exactly as well as before, so any accidental fit to the noise helps.
               That's why a higher training R² alone doesn't show that a predictor is useful.
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/linear_regression_training_walkthrough.html
+      - exhibit: walkthroughs/linear_regression_training_walkthrough.html
         title: "How Linear Regression Learns"
         intro: |
           The notebook fits regressions in one step with a formula. This walkthrough shows the other way to get the
           same line, gradient descent: start with a guess, measure the error, and nudge the line downhill. Watch the
           loss curve as you step through.
-      - notebook: week_3/12_logistic_regression.ipynb
+      - notebook: chapters/03-distributions-in-ml/12_logistic_regression.ipynb
         predictions:
           - before: "## Why not just use linear regression for classification?"
             prompt: |
@@ -201,12 +203,12 @@ chapters:
               Any number at all, including below 0 and above 1, so they can't be read as probabilities. Logistic
               regression passes the line through the logistic function, which squashes every value into the range
               0 to 1.
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/logistic_regression_training_walkthrough.html
+      - exhibit: walkthroughs/logistic_regression_training_walkthrough.html
         title: "How Logistic Regression Learns"
         intro: |
           Logistic regression has no one-step formula, so it's always fit iteratively. Step through gradient descent
           on the log-loss and watch the S-curve settle into place.
-      - notebook: week_3/13_generalized_additive_models.ipynb
+      - notebook: chapters/03-distributions-in-ml/13_generalized_additive_models.ipynb
         predictions:
           - before: "## Interactive: tuning the number of knots"
             prompt: |
@@ -216,12 +218,12 @@ chapters:
               The fit to the training data keeps improving and the curves get wigglier. Past some point the extra
               wiggles follow noise rather than signal, which is the bias-variance tradeoff from *What is
               Statistical Learning?*. Try a very large number of knots and look at the ends of the curve.
-      - exhibit: week_3/training_demonstrations/gam_training_walkthrough.html
+      - exhibit: walkthroughs/gam_training_walkthrough.html
         title: How a GAM Learns
         intro: |
           The notebook's GAM, taken apart: knots, the bump functions they produce, the weights a regression
           picks for each bump, and how the weighted bumps add up to each predictor's curve.
-      - exhibit: week_3/training_demonstrations/lda_training_walkthrough.html
+      - exhibit: walkthroughs/lda_training_walkthrough.html
         title: How LDA Learns
         intro: |
           Linear Discriminant Analysis assumes each class is a normal distribution with the same spread, and
@@ -243,7 +245,7 @@ chapters:
               come out "not significant." Absence of evidence isn't evidence of absence. Chapter 3 adds a related
               trap: measuring those same 12 patients ten times each doesn't give you 120 independent data points.
 
-  - session: 4
+  - number: 4
     slug: training-and-comparing-models
     title: Training Classical Models and Comparing Them
     blurb: Cross-validation, regularization, diagnostics, and choosing between models honestly.
@@ -256,7 +258,7 @@ chapters:
       The comparison notebooks at the end put two models side by side on one problem. While you read them, ask
       *why* each model's answer looks the way it does.
     sections:
-      - notebook: week_4/14_resampling_methods.ipynb
+      - notebook: chapters/04-training-and-comparing-models/14_resampling_methods.ipynb
         predictions:
           - before: "### Bootstrapping"
             prompt: |
@@ -265,18 +267,18 @@ chapters:
             check: |
               About **37%**. Each point has a (99/100) chance of being missed on each draw, and
               (0.99)<sup>100</sup> ≈ 0.366, close to 1/e. Those left-out points are a free test set for that
-              bootstrap sample, which random forests use later in the course.
-      - exhibit: week_4/training_demonstrations/bootstrap_walkthrough.html
+              bootstrap sample, which random forests use later in the book.
+      - exhibit: walkthroughs/bootstrap_walkthrough.html
         title: How the Bootstrap Works
         intro: |
           One sample of 15 cars, resampled 1,000 times to measure how much its regression slope would vary.
           The data is simulated, so at the end we can check the bootstrap's answer against the truth.
-      - exhibit: week_4/training_demonstrations/cross_validation_walkthrough.html
+      - exhibit: walkthroughs/cross_validation_walkthrough.html
         title: How Cross-Validation Works
         intro: |
           Five-fold cross-validation on 20 points, one round at a time, then the same folds used to compare
           polynomials of degree 1 to 9.
-      - notebook: week_4/15_linear_model_selection_and_regularization.ipynb
+      - notebook: chapters/04-training-and-comparing-models/15_linear_model_selection_and_regularization.ipynb
         predictions:
           - before: "### The Lasso"
             prompt: |
@@ -287,13 +289,13 @@ chapters:
               the best solution often lands exactly there. Ridge's squared penalty only shrinks coefficients
               toward zero, so it never removes a predictor completely. Compare the coefficient tables in the two
               sections.
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/ridge_lasso_training_walkthrough.html
+      - exhibit: walkthroughs/ridge_lasso_training_walkthrough.html
         title: How Ridge and Lasso Learn
         intro: |
           Step through what happens to the fitted line and its coefficient as the penalty λ grows, first for ridge
           and then for the lasso.
-      - notebook: week_4/16_multicollinearity.ipynb
-      - notebook: week_4/17_outliers_and_leverage.ipynb
+      - notebook: chapters/04-training-and-comparing-models/16_multicollinearity.ipynb
+      - notebook: chapters/04-training-and-comparing-models/17_outliers_and_leverage.ipynb
         predictions:
           - before: "## Part 2: Leverage"
             prompt: |
@@ -303,18 +305,18 @@ chapters:
               predictor value) but a small residual, and the line hardly moves. A point is **influential** when
               it is both unusual *and* off the line, which is what Cook's distance measures. Use the slider in
               Part 5 to move a point around and watch the line.
-      - exhibit: week_4/training_demonstrations/outliers_leverage_walkthrough.html
+      - exhibit: walkthroughs/outliers_leverage_walkthrough.html
         title: "Outliers, Leverage and Influence"
         intro: |
           Twenty well-behaved cars, then a new one in three different places: an unusual y, an unusual x, and
           both. Then drag it yourself and watch the three diagnostics respond.
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/pca_training_walkthrough.html
+      - exhibit: walkthroughs/pca_training_walkthrough.html
         title: How PCA Learns
         intro: |
           Principal component analysis finds the directions along which your data varies most. It's the idea
           behind principal components regression in the regularization notebook. Step through it and watch the
           scree plot fill in.
-      - notebook: week_4/18_model_selection_and_hyperparameter_tuning.ipynb
+      - notebook: chapters/04-training-and-comparing-models/18_model_selection_and_hyperparameter_tuning.ipynb
         predictions:
           - before: "### Interactive: Adjust the number of CV folds"
             prompt: |
@@ -324,7 +326,7 @@ chapters:
               It takes longer, because the model is fit once per fold. Each fold's test set also gets smaller, so
               individual fold scores get noisier, even though each model trains on more of the data. More folds
               isn't automatically better.
-      - notebook: week_4/model_training_comparison_exercise/comparison_exercises/decision_tree_vs_knn.ipynb
+      - notebook: chapters/04-training-and-comparing-models/decision_tree_vs_knn.ipynb
         predictions:
           - before: "## Head-to-Head: Decision Boundaries"
             prompt: |
@@ -334,24 +336,24 @@ chapters:
               The tree's boundary is made of straight, axis-aligned steps, because every split asks "is this
               feature above or below a threshold?" The k-NN boundary is irregular and follows the local
               arrangement of the training points.
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/decision_tree_training_walkthrough.html
+      - exhibit: walkthroughs/decision_tree_training_walkthrough.html
         title: "How a Decision Tree Learns"
         intro: |
           Watch a tree grow one split at a time. At each step it tries every feature and threshold and keeps the split
           that makes the two sides purest, which is why its boundary is made of straight, axis-aligned steps.
-      - notebook: week_4/model_training_comparison_exercise/comparison_exercises/logistic_regression_vs_naive_bayes.ipynb
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/naive_bayes_training_walkthrough.html
+      - notebook: chapters/04-training-and-comparing-models/logistic_regression_vs_naive_bayes.ipynb
+      - exhibit: walkthroughs/naive_bayes_training_walkthrough.html
         title: "How Naive Bayes Works"
         intro: |
           Naive Bayes is the *generative* side of the comparison you just read: it models how each class produces its
           features, then uses Bayes' theorem to turn that around into a prediction.
-      - notebook: week_4/model_training_comparison_exercise/comparison_exercises/poisson_vs_exponential_fitter.ipynb
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/poisson_regression_training_walkthrough.html
+      - notebook: chapters/04-training-and-comparing-models/poisson_vs_exponential_fitter.ipynb
+      - exhibit: walkthroughs/poisson_regression_training_walkthrough.html
         title: "How Poisson Regression Works"
         intro: |
           The two models from the comparison notebook, one at a time. First, Poisson regression: a model for counts
           that predicts the log of the expected count.
-      - exhibit: week_4/model_training_comparison_exercise/training_demonstrations/exponential_fitter_walkthrough.html
+      - exhibit: walkthroughs/exponential_fitter_walkthrough.html
         title: "How the Exponential Survival Model Works"
         intro: |
           Then the exponential model: it estimates how long until an event happens, even when some observations end
@@ -372,7 +374,7 @@ chapters:
               Chapter 9 calls this *researcher freedom*: each choice was defensible on its own, but choosing after
               seeing the results makes a "significant" finding easy to get by chance.
 
-  - session: 5
+  - number: 5
     slug: making-choices
     title: Making Choices in an ML Project
     blurb: A choose-your-own-adventure ML project, and the rest of Statistics Done Wrong.
@@ -381,7 +383,7 @@ chapters:
       which data to use, which model, which metric, and what to do when they disagree. The Landsat adventure
       lets you make those choices and see where they lead.
     sections:
-      - exhibit: week_5/landsat_adventure/landsat_adventure.html
+      - exhibit: walkthroughs/landsat_adventure.html
         title: "Land Cover Classification: Choose Your Own Adventure"
         intro: |
           You're building a classifier that labels satellite image pixels by land cover. At each step, pick an
@@ -402,7 +404,7 @@ chapters:
               and they get caught when others can check the work. A result nobody else can check deserves less
               trust, however good the paper looks.
 
-  - session: 6
+  - number: 6
     slug: neural-networks
     title: How Neural Networks Learn
     blurb: From one perceptron to networks that train themselves with backpropagation.
@@ -413,7 +415,7 @@ chapters:
 
       The two walkthroughs at the end trace training step by step. They're worth doing slowly, with a pencil.
     sections:
-      - notebook: week_5/19_perceptron.ipynb
+      - notebook: chapters/06-neural-networks/19_perceptron.ipynb
         predictions:
           - before: "## Training a Perceptron on AND"
             prompt: |
@@ -423,13 +425,13 @@ chapters:
               Yes, the bias. OR and AND draw parallel lines through the same space: AND needs the line pushed
               farther out, so that only (1, 1) is on the positive side. The section *OR vs AND: Same Weights,
               Different Bias* shows it.
-      - exhibit: week_5/training_demonstrations/perceptron_training_walkthrough.html
+      - exhibit: walkthroughs/perceptron_training_walkthrough.html
         title: How a Perceptron Learns
         intro: |
           Every update of a perceptron learning AND, with the line moving after each mistake. Then the same rule
           on XOR, and a chance to set the weights yourself.
-      - notebook: week_5/20_XOR_example.ipynb
-      - notebook: week_5/21_neural_networks.ipynb
+      - notebook: chapters/06-neural-networks/20_XOR_example.ipynb
+      - notebook: chapters/06-neural-networks/21_neural_networks.ipynb
         predictions:
           - before: "## What Overfitting Looks Like"
             prompt: |
@@ -439,7 +441,7 @@ chapters:
               Usually not. Test accuracy levels off and can start to fall while training accuracy keeps
               improving. The growing gap between them is overfitting: the network is memorizing its training
               examples instead of learning what generalizes.
-      - notebook: week_5/22_activation_functions.ipynb
+      - notebook: chapters/06-neural-networks/22_activation_functions.ipynb
         predictions:
           - before: "## ReLU"
             prompt: |
@@ -449,18 +451,18 @@ chapters:
               The slope is **0**. Training updates a weight in proportion to the slope, so a unit whose inputs stay
               negative gets no updates at all and can stay "dead" for good. Leaky ReLU, in the next section, gives
               negative inputs a small slope so those units can recover.
-      - notebook: week_5/23_training_neural_networks.ipynb
-      - exhibit: week_6/neural_network_training_walkthrough.html
+      - notebook: chapters/06-neural-networks/23_training_neural_networks.ipynb
+      - exhibit: walkthroughs/neural_network_training_walkthrough.html
         title: "Neural Networks on MNIST: How a Network Learns"
         intro: |
           A network learning to read handwritten digits, one stage at a time. Use the arrows to move through it.
-      - exhibit: week_6/backpropagation_walkthrough.html
+      - exhibit: walkthroughs/backpropagation_walkthrough.html
         title: "Backpropagation: How a Network Learns"
         intro: |
           One complete training step through a tiny network, with real numbers at every stage: the forward pass,
           the error, and the gradients flowing back. Try computing a step yourself before you click ahead.
 
-  - session: 7
+  - number: 7
     slug: ensembles-and-unsupervised
     title: Ensembles, Unsupervised Learning, and Time Series
     blurb: Trees and the ensembles built from them, SVMs, clustering, recommenders and ARIMA.
@@ -473,7 +475,7 @@ chapters:
       XGBoost (boosting), and stacking. Pay attention to *how* each one combines its models. That's what decides
       what each is good and bad at.
     sections:
-      - notebook: week_6/24_decision_trees.ipynb
+      - notebook: chapters/07-ensembles-and-unsupervised/24_decision_trees.ipynb
         predictions:
           - before: "### Pruning and Tree Depth"
             prompt: |
@@ -483,9 +485,9 @@ chapters:
               100% on the training data, since every training point ends up in a leaf of its own class. On new
               data it usually does *worse* than a shallower tree, because the deepest splits are fitting noise.
               Pruning trades a little training accuracy for better generalization.
-      - exhibit: week_7/training_demonstrations/random_forest_training_walkthrough.html
+      - exhibit: walkthroughs/random_forest_training_walkthrough.html
         title: How a Random Forest Learns
-      - notebook: week_6/25_support_vector_machines.ipynb
+      - notebook: chapters/07-ensembles-and-unsupervised/25_support_vector_machines.ipynb
         predictions:
           - before: "## The Support Vector Classifier"
             prompt: |
@@ -494,19 +496,19 @@ chapters:
             check: |
               Only the **support vectors**: the points on or inside the margin. You could move any other point
               (without crossing into the margin) and the boundary wouldn't change at all.
-      - exhibit: week_7/training_demonstrations/svm_training_walkthrough.html
+      - exhibit: walkthroughs/svm_training_walkthrough.html
         title: How an SVM Learns
-      - notebook: week_6/26_adaboost.ipynb
-      - exhibit: week_7/training_demonstrations/adaboost_training_walkthrough.html
+      - notebook: chapters/07-ensembles-and-unsupervised/26_adaboost.ipynb
+      - exhibit: walkthroughs/adaboost_training_walkthrough.html
         title: How AdaBoost Learns
         intro: |
           The size of each point is its current weight. Watch which points grow from one round to the next.
-      - notebook: week_6/27_xgboost.ipynb
-      - exhibit: week_7/training_demonstrations/xgboost_training_walkthrough.html
+      - notebook: chapters/07-ensembles-and-unsupervised/27_xgboost.ipynb
+      - exhibit: walkthroughs/xgboost_training_walkthrough.html
         title: How XGBoost Learns
-      - exhibit: week_7/training_demonstrations/stacking_training_walkthrough.html
+      - exhibit: walkthroughs/stacking_training_walkthrough.html
         title: How Stacking Learns
-      - notebook: week_7/28_unsupervised_clustering.ipynb
+      - notebook: chapters/07-ensembles-and-unsupervised/28_unsupervised_clustering.ipynb
         title: Unsupervised Clustering
         predictions:
           - before: "### A limitation: K-means"
@@ -516,13 +518,13 @@ chapters:
             check: |
               A straight line (in more dimensions, a flat plane): the set of points equally far from the two
               centers. So k-means can't separate clusters that curl around each other. It cuts across them.
-      - exhibit: week_7/training_demonstrations/kmeans_training_walkthrough.html
+      - exhibit: walkthroughs/kmeans_training_walkthrough.html
         title: How K-Means Learns
-      - exhibit: week_7/training_demonstrations/gmm_training_walkthrough.html
+      - exhibit: walkthroughs/gmm_training_walkthrough.html
         title: How a Gaussian Mixture Model Learns
-      - notebook: week_7/29_recommender_systems.ipynb
+      - notebook: chapters/07-ensembles-and-unsupervised/29_recommender_systems.ipynb
         title: Recommender Systems
-      - notebook: week_7/30_time_series_classical.ipynb
+      - notebook: chapters/07-ensembles-and-unsupervised/30_time_series_classical.ipynb
         predictions:
           - before: "## 2. Stationarity"
             prompt: |
@@ -532,31 +534,31 @@ chapters:
               Both the average (the trend) and the spread (the seasonal swings) change over time, so the series
               isn't **stationary**. The next sections fix this in two steps: a log transform evens out the spread,
               and differencing removes the trend.
-      - exhibit: week_7/training_demonstrations/arima_training_walkthrough.html
+      - exhibit: walkthroughs/arima_training_walkthrough.html
         title: How ARIMA Learns
-      - exhibit: week_7/getflix_challenge/explore.html
+      - exhibit: walkthroughs/getflix/explore.html
         title: Getflix Data Explorer
         intro: |
           Get to know the MovieLens data before you build anything with it: how people rate, how many ratings
           each user and movie has, and how empty the ratings matrix really is.
-      - exhibit: week_7/getflix_challenge/clustering_walkthrough.html
+      - exhibit: walkthroughs/getflix/clustering_walkthrough.html
         title: "Getflix Adventure, Part 1: User Clustering"
 
-  - session: 8
-    slug: recommender-interventions
-    title: Comparing Our Recommender Interventions
-    blurb: The rest of the Getflix adventure, before we compare everyone's deployed recommenders.
+  - number: 8
+    slug: recommenders-in-practice
+    title: Recommenders in Practice
+    blurb: The rest of the Getflix adventure, from a working recommender to watching it over time.
     intro: |
-      In class we'll compare the recommender interventions everyone deployed. Before that, finish the Getflix
-      adventure, and look at your own team's deployed endpoint: what does it recommend, and how would you show
-      it's better than the alternatives?
+      The last chapter ended with users grouped into clusters. This one finishes the Getflix adventure: build a
+      recommender on that data, then watch how its ratings change over time. As you go, keep asking: what does
+      this recommender actually recommend, and how would you show it's better than the alternatives?
     sections:
-      - exhibit: week_7/getflix_challenge/recommender_walkthrough.html
+      - exhibit: walkthroughs/getflix/recommender_walkthrough.html
         title: "Getflix Adventure, Part 2: Recommender System"
-      - exhibit: week_7/getflix_challenge/timeseries_walkthrough.html
+      - exhibit: walkthroughs/getflix/timeseries_walkthrough.html
         title: "Getflix Adventure, Part 3: Time Series"
 
-  - session: 9
+  - number: 9
     slug: messy-data-and-content-based-recommenders
     title: Messy Data and Content-Based Recommenders
     blurb: Recommending from what items are about, and what to do with data that doesn't behave.
@@ -571,39 +573,39 @@ chapters:
       chapter. Several of their cells need TensorFlow, which doesn't run in the browser. Their saved outputs are
       shown, and you can run them locally.
     sections:
-      - exhibit: week_9/content_based_filtering/walkthroughs/01_data_quality.html
+      - exhibit: walkthroughs/content-based-filtering/01_data_quality.html
         title: "Data Quality: Before You Vectorize"
-      - exhibit: week_9/content_based_filtering/walkthroughs/02_vectorization.html
+      - exhibit: walkthroughs/content-based-filtering/02_vectorization.html
         title: "Vectorization Choices: Text to Numbers"
-      - exhibit: week_9/content_based_filtering/walkthroughs/03_cbf_pipeline.html
+      - exhibit: walkthroughs/content-based-filtering/03_cbf_pipeline.html
         title: The Content-Based Filtering Pipeline
-      - exhibit: week_9/content_based_filtering/genre_consistency_baseline.html
+      - exhibit: walkthroughs/content-based-filtering/genre_consistency_baseline.html
         title: Genre Consistency Report
         intro: |
           One way to check a content-based recommender: for each movie, what fraction of its top 10
           recommendations share at least one of its genres? This report gives that score for every movie.
-      - exhibit: week_9/anomaly_detection_training_walkthrough.html
+      - exhibit: walkthroughs/anomaly_detection_training_walkthrough.html
         title: How Anomaly Detection Learns
-      - notebook: week_8/31_computer_vision.ipynb
+      - notebook: chapters/09-messy-data-and-content-based-recommenders/31_computer_vision.ipynb
         title: Computer Vision
         optional: true
-      - exhibit: week_8/training_demonstrations/cnn_training_walkthrough.html
+      - exhibit: walkthroughs/cnn_training_walkthrough.html
         title: How a Convolutional Network Learns
         intro: |
           A network small enough to follow by hand: one 3×3 filter learning to tell horizontal bars from vertical
           ones, through convolution, ReLU, max pooling, backpropagation and 60 epochs of training.
-      - notebook: week_8/32_natural_language_processing.ipynb
+      - notebook: chapters/09-messy-data-and-content-based-recommenders/32_natural_language_processing.ipynb
         title: Natural Language Processing
         optional: true
-      - notebook: week_8/33_rnn_lstm.ipynb
+      - notebook: chapters/09-messy-data-and-content-based-recommenders/33_rnn_lstm.ipynb
         title: Recurrent Neural Networks and LSTMs
         optional: true
-      - exhibit: week_8/training_demonstrations/rnn_lstm_walkthrough.html
+      - exhibit: walkthroughs/rnn_lstm_walkthrough.html
         title: How RNNs and LSTMs Remember
         optional: true
         intro: |
           A one-unit RNN and a one-unit LSTM on the same memory test: remember a value through 28 steps of
           noise. Watch the RNN's memory and gradient fade, and the LSTM's gates hold on.
-      - notebook: week_8/34_time_series_neural.ipynb
+      - notebook: chapters/09-messy-data-and-content-based-recommenders/34_time_series_neural.ipynb
         title: Time Series Forecasting with LSTMs
         optional: true

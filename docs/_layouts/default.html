@@ -3,27 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if page.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+<title>{% if page.title and page.title != 'Contents' %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+<meta name="description" content="{{ site.description }}">
 <link rel="stylesheet" href="{{ '/assets/css/site.css' | relative_url }}">
-{% if page.book %}<link rel="stylesheet" href="{{ '/assets/book/book.css' | relative_url }}">
-<script defer src="{{ '/assets/book/book.js' | relative_url }}"></script>{% endif %}
+<link rel="stylesheet" href="{{ '/assets/book/book.css' | relative_url }}">
+<script defer src="{{ '/assets/book/book.js' | relative_url }}"></script>
 </head>
 <body>
 <header class="site-header">
-  <div class="bar{% if page.book %} wide{% endif %}">
+  <div class="bar wide">
     <a class="brand" href="{{ '/' | relative_url }}">{{ site.title }}</a>
     <nav>
-      <a href="{{ '/book/' | relative_url }}"{% if page.book %} aria-current="page"{% endif %}>Book</a>
-      <a href="{{ '/schedule/' | relative_url }}"{% if page.url == '/schedule/' or page.collection == 'sessions' %} aria-current="page"{% endif %}>Schedule</a>
-      <a href="{{ '/syllabus/' | relative_url }}"{% if page.url == '/syllabus/' %} aria-current="page"{% endif %}>Syllabus</a>
+      <a href="{{ '/' | relative_url }}"{% if page.url == '/' %} aria-current="page"{% endif %}>Contents</a>
+      <a href="https://github.com/chelseatroy/machine-learning-frame-by-frame">Source</a>
     </nav>
   </div>
 </header>
-<main{% if page.book %} class="book-main"{% endif %}>
+<main class="book-main">
 {{ content }}
 </main>
 <footer class="site-footer">
-  {{ site.title }} · {{ site.course_number }} · {{ site.term }}
+  {{ site.title }} · A Frame by Frame book
 </footer>
 </body>
 </html>

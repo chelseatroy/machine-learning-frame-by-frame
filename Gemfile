@@ -1,4 +1,4 @@
-# For previewing the course site locally with tools/serve.sh. GitHub Pages builds the published site with the
+# For previewing the book locally with tools/serve.sh. GitHub Pages builds the published site with the
 # same github-pages gem, so the local site matches what main will publish.
 source "https://rubygems.org"
 
