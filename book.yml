@@ -25,6 +25,23 @@ intro: |
   check it. A wrong guess you've committed to teaches you more than a right answer you read first, and your
   guesses are a good thing to bring to a discussion.
 
+# Shown at the bottom of the contents page. Chelsea's own wording from her blog; keep it in plain terms.
+license: |
+  All of this book, and any code it references, carries a creative commons ShareAlike license (CC by-SA).
+
+  There are basically four terms you can mix and match in a license:
+
+  - Attribution (credit the creator—almost all licenses automatically carry this term)
+  - ShareAlike (anything using this must carry the same license as this does)
+  - NonCommercial (don’t sell anything using this)
+  - NoDerivs (don’t adapt, modify, or remix this)
+
+  You can quote my stuff and then sell it (multiple people do it), but when you do, please credit me, and your work automatically can also be remixed and sold.
+
+  One exception: some walkthroughs use datasets that other people made, like MovieLens (in the Getflix walkthroughs) and the CMU Movie Summary Corpus (in the content-based filtering walkthroughs). My license doesn’t cover those datasets. They keep their own terms, so check those before you reuse the data itself.
+
+  The exact version is CC BY-SA 4.0. [Read the full legal text.](https://github.com/chelseatroy/machine-learning-frame-by-frame/blob/main/LICENSE)
+
 chapters:
   - number: 1
     slug: probability

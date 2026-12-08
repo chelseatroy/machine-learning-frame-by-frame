@@ -504,7 +504,9 @@ def build(check=False):
         f'<span class="blurb">{inline_markdown(ch.spec.get("blurb", ""))}</span></li>' for ch in chapters)
     home = (page_header('A Frame by Frame book', TITLE)
             + f'<div class="prose">{markdown(spec.get("intro", ""))}</div>'
-            + f'<ol class="book-chapters">{cards}</ol>')
+            + f'<ol class="book-chapters">{cards}</ol>'
+            + (f'<section class="prose book-license" id="license"><h2>License</h2>{markdown(spec["license"])}</section>'
+               if spec.get('license') else ''))
     write_page('', 'Contents', home)
     print(f'Built the book: {len(chapters)} chapters, {len(order)} pages, in docs/')
 
